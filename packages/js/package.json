@@ -26,7 +26,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test test/",
+    "test": "npm run build && node --test \"test/*.test.mjs\"",
     "size": "node scripts/size.mjs",
     "sri": "node scripts/sri.mjs",
     "sri:check": "node scripts/sri.mjs --check"
