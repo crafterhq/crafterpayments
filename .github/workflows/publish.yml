@@ -1,0 +1,62 @@
+name: Publish to npm
+
+# One GitHub Release per package. Tag format: <package>-v<version>, for example
+# js-v0.1.0, node-v0.1.0, react-v0.1.0. Publish js before react (react depends on it).
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org/
+          cache: npm
+
+      - name: Resolve the package from the release tag
+        id: pkg
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          if [[ ! "$TAG" =~ ^(js|node|react)-v([0-9]+\.[0-9]+\.[0-9]+.*)$ ]]; then
+            echo "Release tag $TAG must look like js-v0.1.0, node-v0.1.0 or react-v0.1.0" >&2
+            exit 1
+          fi
+          DIR="packages/${BASH_REMATCH[1]}"
+          VERSION="$(node -p "require('./$DIR/package.json').version")"
+          if [ "${BASH_REMATCH[2]}" != "$VERSION" ]; then
+            echo "Release tag $TAG does not match $DIR/package.json version $VERSION" >&2
+            exit 1
+          fi
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-* ]]; then echo "dist_tag=next" >> "$GITHUB_OUTPUT"; else echo "dist_tag=latest" >> "$GITHUB_OUTPUT"; fi
+
+      - run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Publish
+        working-directory: ${{ steps.pkg.outputs.dir }}
+        run: npm publish --provenance --access public --tag "${{ steps.pkg.outputs.dist_tag }}"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
