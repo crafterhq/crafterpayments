@@ -24,7 +24,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test --experimental-test-module-mocks test/ && npm run size",
+    "test": "npm run build && node --test --experimental-test-module-mocks \"test/*.test.mjs\" && npm run size",
     "size": "node scripts/size.mjs"
   },
   "keywords": [

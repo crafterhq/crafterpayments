@@ -46,14 +46,20 @@ jobs:
 
       - run: npm ci
 
+      # Only the released package is built and tested. react imports the built
+      # @crafterpayments/js from the workspace, so js is built first for react.
+      - name: Build workspace dependencies
+        if: steps.pkg.outputs.dir == 'packages/react'
+        run: npm run build -w packages/js
+
       - name: Build
-        run: npm run build
+        run: npm run build -w "${{ steps.pkg.outputs.dir }}"
 
       - name: Typecheck
-        run: npm run typecheck
+        run: npm run typecheck -w "${{ steps.pkg.outputs.dir }}"
 
       - name: Test
-        run: npm test
+        run: npm test -w "${{ steps.pkg.outputs.dir }}"
 
       - name: Publish
         working-directory: ${{ steps.pkg.outputs.dir }}
