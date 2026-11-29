@@ -18,7 +18,9 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "sideEffects": false,
   "scripts": {
@@ -55,7 +57,8 @@
     "typescript": "^5.9.3"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
-  "homepage": "https://docs.crafter.net.tr/en/developers"
+  "homepage": "https://docs.crafter.net.tr/en/developers/payments/checkout-modes"
 }

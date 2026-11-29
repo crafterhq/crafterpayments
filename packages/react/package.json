@@ -16,7 +16,9 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "sideEffects": false,
   "scripts": {
@@ -44,7 +46,7 @@
   "bugs": {
     "url": "https://github.com/crafterhq/crafterpayments/issues"
   },
-  "homepage": "https://docs.crafter.net.tr/en/developers",
+  "homepage": "https://docs.crafter.net.tr/en/developers/payments/checkout-modes",
   "engines": {
     "node": ">=18"
   },
@@ -64,6 +66,7 @@
     "typescript": "^5.9.3"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   }
 }
