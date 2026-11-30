@@ -1,0 +1,43 @@
+name: CI
+
+# Pull requests and pushes to main: the same build, typecheck and test steps as publish.yml, for every package.
+# Publishing stays in publish.yml (GitHub Release only).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [js, react, node]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # react imports the built @crafterpayments/js from the workspace
+      - name: Build workspace dependencies
+        if: matrix.package == 'react'
+        run: npm run build -w packages/js
+
+      - name: Build
+        run: npm run build -w packages/${{ matrix.package }}
+
+      - name: Typecheck
+        run: npm run typecheck -w packages/${{ matrix.package }}
+
+      - name: Test
+        run: npm test -w packages/${{ matrix.package }}

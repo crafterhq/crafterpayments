@@ -4,6 +4,9 @@ Server SDK for the [CrafterPayments](https://crafterpayments.com) Checkout API (
 
 - Checkout sessions: create, retrieve, cancel
 - License key verification: verify, deactivate
+- Subscriptions: list, retrieve, cancel, resume
+- Refunds: create, retrieve
+- Webhook endpoints: list, create, retrieve, update, delete, rotate the secret
 - Webhook signature verification (`X-Crafter-Signature`) and signed return verification (`cp_sig`)
 - Automatic `Idempotency-Key` on every POST, safe retries with backoff, typed errors
 - Node.js 18+, zero runtime dependencies, ESM + CommonJS + TypeScript types
@@ -69,12 +72,55 @@ crafter.checkoutSessions.retrieve(id, options?)     // GET  /v1/checkout/session
 crafter.checkoutSessions.cancel(id, options?)       // POST /v1/checkout/sessions/:id/cancel
 crafter.licenses.verify(params, options?)           // POST /v1/licenses/verify
 crafter.licenses.deactivate(params, options?)       // POST /v1/licenses/deactivate
+
+crafter.subscriptions.list(params?, options?)       // GET  /v1/subscriptions
+crafter.subscriptions.listAll(params?, options?)    // async iterator over every page
+crafter.subscriptions.retrieve(id, options?)        // GET  /v1/subscriptions/:id
+crafter.subscriptions.cancel(id, params?, options?) // POST /v1/subscriptions/:id/cancel
+crafter.subscriptions.resume(id, options?)          // POST /v1/subscriptions/:id/resume
+
+crafter.refunds.create(params, options?)            // POST /v1/refunds
+crafter.refunds.retrieve(id, options?)              // GET  /v1/refunds/:id
+
+crafter.webhookEndpoints.list(options?)             // GET    /v1/webhooks/endpoints
+crafter.webhookEndpoints.create(params, options?)   // POST   /v1/webhooks/endpoints
+crafter.webhookEndpoints.retrieve(id, options?)     // GET    /v1/webhooks/endpoints/:id
+crafter.webhookEndpoints.update(id, params, options?) // POST /v1/webhooks/endpoints/:id
+crafter.webhookEndpoints.del(id, options?)          // DELETE /v1/webhooks/endpoints/:id
+crafter.webhookEndpoints.rotateSecret(id, options?) // POST   /v1/webhooks/endpoints/:id/rotate_secret
 ```
 
 `options`: `{ idempotencyKey?, timeoutMs?, maxRetries?, signal? }`.
 
 Every returned object has a non-enumerable `lastResponse` with `requestId`, `apiVersion`, `idempotencyKey` and
 `idempotentReplayed`.
+
+### Subscriptions, refunds and webhook endpoints
+
+```ts
+// Subscriptions of one customer (cursor pages: { items, nextCursor })
+for await (const sub of crafter.subscriptions.listAll({ customer: 'u_123', status: 'active' })) {
+  console.log(sub.id, sub.product.name, sub.currentPeriodEnd);
+}
+
+// Stop renewing at the end of the paid period (default), or end now with { atPeriodEnd: false }
+await crafter.subscriptions.cancel('ssub_…');
+await crafter.subscriptions.resume('ssub_…'); // undo while the paid period lasts
+
+// Refund an order in full (or pass amount); the same idempotencyKey never refunds twice
+const refund = await crafter.refunds.create({ orderId: 'order_…', reason: 'duplicate' }, { idempotencyKey: 'refund-order_…' });
+console.log(refund.status); // pending | succeeded | failed
+
+// Webhook endpoint: the secret is returned once
+const endpoint = await crafter.webhookEndpoints.create({
+  url: 'https://example.com/crafter/webhook',
+  events: ['subscription.created', 'subscription.renewed', 'subscription.cancelled'],
+});
+saveSecret(endpoint.secret);
+```
+
+Subscriptions and refunds work with live keys on live records and with test keys on test records. A refund follows
+the dashboard rules (CrafterPayments orders only; the store share is taken from your available balance).
 
 ### Idempotency and retries
 
@@ -182,8 +228,27 @@ X-Crafter-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body
 the **raw** request body, never a parsed and re-serialized object.
 
 Events: `checkout.completed`, `checkout.expired`, `order.paid`, `order.refunded`, `order.delivery_failed`,
-`order.chargeback`, `delivery.requested`. Deliveries are retried (up to 6 attempts) with the same `id` (also sent as
+`order.chargeback`, `delivery.requested`, and for recurring products `subscription.created`, `subscription.renewed`,
+`subscription.cancelled`, `subscription.payment_failed`, `subscription.past_due`. Deliveries are retried (up to 6 attempts) with the same `id` (also sent as
 `X-Crafter-Delivery`), so deduplicate on `event.id`. Respond with a 2xx quickly and do slow work afterwards.
+
+Subscription events share one `data` shape (`SubscriptionEventData`): `subscriptionId`, `productId`,
+`customer.id`, `status` (`active`, `past_due`, `canceled`, `expired`), `cancelAtPeriodEnd`, `interval`,
+`intervalCount`, `amount` / `currency` (buyer currency), `storeAmount` / `storeCurrency`, `currentPeriodStart`,
+`currentPeriodEnd`, `nextChargeAt`, `orderId` (the order the event is about; null for `cancelled`), `failedAttempts`,
+`failureCode`, `graceEndsAt`, `canceledAt`, `canceledBy`, `endedAt`, `createdAt`.
+
+| Event | When |
+| --- | --- |
+| `subscription.created` | The first order was paid and delivered |
+| `subscription.renewed` | A renewal was charged and delivered; the period advanced |
+| `subscription.payment_failed` | A renewal charge failed (every attempt; retries on day 1, 3 and 5) |
+| `subscription.past_due` | First failure of a period; access is kept until `graceEndsAt` |
+| `subscription.cancelled` | The subscription ended: `canceled` or `expired` (unpaid). A cancellation scheduled for the period end is sent when the period ends |
+
+```ts
+if (event.event === 'subscription.cancelled') revokePerks(event.data.customer.id, event.data.productId);
+```
 
 ### Express
 
