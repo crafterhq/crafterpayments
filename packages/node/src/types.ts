@@ -179,6 +179,151 @@ export type LicenseDeactivateResult =
   | { success: true; activations: { used: number; max: number | null } }
   | { success: false; reason: 'not_found' };
 
+// ---------------------------------------------------------------- Lists
+
+/** Cursor page of a list endpoint. Pass `nextCursor` as `cursor` for the next page; null on the last page. */
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+  /** Number of matching items; only on the first page */
+  total?: number;
+}
+
+export interface ListParams {
+  /** 1-100, default 20 */
+  limit?: number;
+  cursor?: string;
+}
+
+export interface DeletedObject {
+  id: string;
+  object: string;
+  deleted: true;
+}
+
+// ---------------------------------------------------------------- Subscriptions
+
+export type SubscriptionStatus = 'active' | 'past_due' | 'canceled' | 'expired';
+
+export interface Subscription {
+  /** `ssub_…` */
+  id: string;
+  object: 'subscription';
+  livemode: boolean;
+  status: SubscriptionStatus;
+  /** A cancellation is scheduled for `currentPeriodEnd` */
+  cancelAtPeriodEnd: boolean;
+  product: { id: string; name: string; image: string | null };
+  buyer: { userId: string; username: string | null; emailMasked: string | null };
+  /** Price per period in the buyer's currency */
+  amount: number;
+  currency: string;
+  /** Price per period in the store currency */
+  storeAmount: number;
+  storeCurrency: string;
+  interval: 'month' | 'year';
+  intervalCount: number;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  /** Next charge, or the next retry while past due; null when nothing will be charged */
+  nextChargeAt: string | null;
+  /** While past due: access ends at this time unless a retry succeeds */
+  graceEndsAt: string | null;
+  cancelEffectiveAt: string | null;
+  canceledAt: string | null;
+  endedAt: string | null;
+  lastOrderId: string | null;
+  failedAttempts: number;
+  lastErrorCode: string | null;
+  createdAt: string;
+  [key: string]: unknown;
+}
+
+export interface SubscriptionListParams extends ListParams {
+  status?: SubscriptionStatus;
+  productId?: string;
+  /** Store customer id */
+  customer?: string;
+}
+
+export interface SubscriptionCancelParams {
+  /**
+   * true (default): no further charge, access until the end of the paid period.
+   * false: ends now and removes the access; nothing is refunded (use `refunds.create`).
+   */
+  atPeriodEnd?: boolean;
+}
+
+// ---------------------------------------------------------------- Refunds
+
+export type RefundStatus = 'pending' | 'succeeded' | 'failed';
+
+export interface RefundCreateParams {
+  orderId: string;
+  /** Amount in the order currency; defaults to the whole refundable remainder */
+  amount?: number;
+  /** Internal note (max 500), not shown to the buyer */
+  reason?: string;
+}
+
+export interface Refund {
+  /** `spr_…` */
+  id: string;
+  object: 'refund';
+  livemode: boolean;
+  orderId: string;
+  amount: number;
+  currency: string;
+  status: RefundStatus;
+  reason: string | null;
+  /** Taken from your store balance */
+  storeDeduction: number;
+  /** Processing fee kept by your store */
+  feeRetained: number;
+  createdAt: string | null;
+  completedAt: string | null;
+}
+
+// ---------------------------------------------------------------- Webhook endpoints
+
+export interface WebhookEndpoint {
+  id: string;
+  object: 'webhook_endpoint';
+  url: string;
+  events: WebhookEventType[];
+  description: string | null;
+  enabled: boolean;
+  /** Body version, e.g. `2026-12` */
+  format: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  /** Signing secret: only in the `create` response. Store it; it is never shown again. */
+  secret?: string;
+}
+
+export interface WebhookEndpointCreateParams {
+  /** Public HTTPS URL */
+  url: string;
+  events: WebhookEventType[];
+  description?: string;
+}
+
+export interface WebhookEndpointUpdateParams {
+  url?: string;
+  events?: WebhookEventType[];
+  description?: string | null;
+  enabled?: boolean;
+}
+
+export interface WebhookEndpointSecret {
+  id: string;
+  object: 'webhook_endpoint_secret';
+  /** New signing secret (returned once) */
+  secret: string;
+  /** The previous secret keeps signing until this time */
+  previousSecretExpiresAt: string | null;
+}
+
 // ---------------------------------------------------------------- Webhooks
 
 export type WebhookEventType =
@@ -188,7 +333,44 @@ export type WebhookEventType =
   | 'order.refunded'
   | 'order.delivery_failed'
   | 'order.chargeback'
-  | 'delivery.requested';
+  | 'delivery.requested'
+  | 'subscription.created'
+  | 'subscription.renewed'
+  | 'subscription.cancelled'
+  | 'subscription.payment_failed'
+  | 'subscription.past_due';
+
+/** `data` of every `subscription.*` event */
+export interface SubscriptionEventData {
+  subscriptionId: string;
+  websiteId: string;
+  productId: string;
+  productName: string | null;
+  customer: { id: string | null };
+  status: SubscriptionStatus;
+  cancelAtPeriodEnd: boolean;
+  interval: 'month' | 'year';
+  intervalCount: number;
+  /** Price per period in the buyer's currency */
+  amount: number;
+  currency: string;
+  storeAmount: number;
+  storeCurrency: string;
+  currentPeriodStart: string | null;
+  currentPeriodEnd: string | null;
+  nextChargeAt: string | null;
+  /** First order (created), renewal order (renewed), failed renewal order (payment_failed, past_due); null for cancelled */
+  orderId: string | null;
+  failedAttempts: number;
+  failureCode: string | null;
+  graceEndsAt: string | null;
+  canceledAt: string | null;
+  canceledBy: 'buyer' | 'store' | 'system' | null;
+  endedAt: string | null;
+  createdAt: string | null;
+}
+
+export type SubscriptionEventType = Extract<WebhookEventType, `subscription.${string}`>;
 
 export interface CheckoutSessionRef {
   id: string;
@@ -241,6 +423,7 @@ export type WebhookEvent =
   | WebhookEventBase<'checkout.completed', CheckoutCompletedData>
   | WebhookEventBase<'checkout.expired', CheckoutExpiredData>
   | WebhookEventBase<'order.chargeback', OrderChargebackData>
+  | WebhookEventBase<SubscriptionEventType, SubscriptionEventData>
   | WebhookEventBase<'order.paid' | 'order.refunded' | 'order.delivery_failed' | 'delivery.requested', Record<string, any>>;
 
 // ---------------------------------------------------------------- Signed return

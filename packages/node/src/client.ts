@@ -7,6 +7,9 @@ import {
 } from './errors';
 import { CheckoutSessions } from './resources/checkout-sessions';
 import { Licenses } from './resources/licenses';
+import { Refunds } from './resources/refunds';
+import { Subscriptions } from './resources/subscriptions';
+import { WebhookEndpoints } from './resources/webhook-endpoints';
 import { webhooks, verifyReturnSignature } from './webhooks';
 import type { CrafterPaymentsConfig, Environment, RequestOptions, ResponseInfo } from './types';
 
@@ -95,10 +98,23 @@ function retryDelayMs(attempt: number, retryAfter: string | undefined): number {
 }
 
 export interface RequestInput {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'DELETE';
   path: string;
   body?: unknown;
+  /** Query string parameters; undefined and null values are left out */
+  query?: Record<string, string | number | boolean | null | undefined>;
   options?: RequestOptions;
+}
+
+function queryString(query: RequestInput['query']): string {
+  if (!query) return '';
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null) continue;
+    params.append(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : '';
 }
 
 export class CrafterPayments {
@@ -110,6 +126,10 @@ export class CrafterPayments {
 
   readonly checkoutSessions: CheckoutSessions;
   readonly licenses: Licenses;
+  readonly subscriptions: Subscriptions;
+  readonly refunds: Refunds;
+  /** The store's own webhook endpoints (`/v1/webhooks/endpoints`) */
+  readonly webhookEndpoints: WebhookEndpoints;
 
   /** true for cp_sk_live_ keys, false for test mode keys */
   readonly livemode: boolean;
@@ -141,6 +161,9 @@ export class CrafterPayments {
 
     this.checkoutSessions = new CheckoutSessions(this);
     this.licenses = new Licenses(this);
+    this.subscriptions = new Subscriptions(this);
+    this.refunds = new Refunds(this);
+    this.webhookEndpoints = new WebhookEndpoints(this);
   }
 
   /** Never print the key */
@@ -152,8 +175,8 @@ export class CrafterPayments {
    * Sends a request. Retries network errors, 429 and 5xx with backoff (up to maxRetries); POST requests always carry
    * an Idempotency-Key, and every retry reuses it so the API never performs the operation twice.
    */
-  async request<T>({ method, path, body, options = {} }: RequestInput): Promise<T> {
-    const url = `${this.baseUrl}${path}`;
+  async request<T>({ method, path, body, query, options = {} }: RequestInput): Promise<T> {
+    const url = `${this.baseUrl}${path}${queryString(query)}`;
     const maxRetries = nonNegativeInt(options.maxRetries, this.#maxRetries, 'maxRetries');
     const timeoutMs = nonNegativeInt(options.timeoutMs, this.#timeoutMs, 'timeoutMs') || this.#timeoutMs;
     const headers: Record<string, string> = {

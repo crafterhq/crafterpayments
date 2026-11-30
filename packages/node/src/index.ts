@@ -16,6 +16,9 @@ export {
 export type { ParsedSignatureHeader, ReturnParamsInput, VerifiedReturn } from './webhooks';
 export type { CheckoutSessions } from './resources/checkout-sessions';
 export type { Licenses } from './resources/licenses';
+export type { Subscriptions } from './resources/subscriptions';
+export type { Refunds } from './resources/refunds';
+export type { WebhookEndpoints } from './resources/webhook-endpoints';
 export type * from './types';
 
 export default CrafterPayments;

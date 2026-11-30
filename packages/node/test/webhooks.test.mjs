@@ -101,3 +101,23 @@ test('verifyReturnSignature rejects tampered, expired or malformed returns', () 
   assert.equal(verifyReturnSignature(q({ cp_ts: String(oldTs), cp_sig: oldSig }), secret), null);
   assert.ok(verifyReturnSignature(q({ cp_ts: String(oldTs), cp_sig: oldSig }), secret, { toleranceSec: 900 }));
 });
+
+test('subscription events verify like every other event (#696)', () => {
+  const body = JSON.stringify({
+    event: 'subscription.renewed',
+    id: 'whd_sub',
+    version: '2026-12',
+    createdAt: '2026-12-31T10:00:05.000Z',
+    livemode: false,
+    data: {
+      subscriptionId: 'ssub_' + 'a'.repeat(24),
+      productId: 'prod_1',
+      customer: { id: 'u_1' },
+      status: 'active',
+      orderId: 'order_2',
+    },
+  });
+  const event = webhooks.constructEvent(body, backendSignWebhook(SECRET, now(), body), SECRET);
+  assert.equal(event.event, 'subscription.renewed');
+  assert.equal(event.data.orderId, 'order_2');
+});
