@@ -7,7 +7,7 @@ export class CreditPacks {
 
   /**
    * Lists the store's active credit packs in the store currency: `{ data: [{ id, name, price, currency,
-   * bonusPercent, credits, active }] }`. Pro and Business plans; Free gets `403 plan_required`.
+   * bonusPercent, credits, active }] }`. Pro and Business plans; Free gets `403 plan_feature_unavailable`.
    */
   list(options?: RequestOptions): Promise<WithResponse<CreditPackList>> {
     return this.client.request({ method: 'GET', path: '/credit-packs', options });

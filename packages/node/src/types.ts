@@ -140,11 +140,11 @@ export interface CheckoutSession {
   paymentId: string | null;
   completedAt: string | null;
   /** `credit_pack` for a store credit top-up session; absent or `cart` for a normal cart session */
-  purpose?: CheckoutPurpose;
-  /** Credit top-up sessions only: the pack being bought and the credits it grants */
-  creditPack?: { id: string; credits: number } | null;
+  purpose: CheckoutPurpose;
+  /** Credit top-up sessions: the pack being bought and the credits it grants; null otherwise */
+  creditPack: { id: string; credits: number } | null;
   /** true when the cart holds credits-only products (crates / keys): pay with `payWithCredits`, a card is refused */
-  creditsOnly?: boolean;
+  creditsOnly: boolean;
 }
 
 // ---------------------------------------------------------------- Store credits (headless)
@@ -212,7 +212,12 @@ export interface PayWithCreditsParams {
   billingCountry: string;
   digitalContentWaiver: CheckoutConsent;
   ageDeclaration?: CheckoutConsent;
-  preContractConfirmation: CheckoutConsent;
+  /** Required only when `billingCountry` is TR */
+  preContractConfirmation?: CheckoutConsent;
+  /** Fails with `409 checkout_amount_changed` if the amount to charge differs (in the session's currency) */
+  expectedAmount?: number;
+  /** Coupon code to apply to the cart */
+  coupon?: string;
 }
 
 export interface PayWithCreditsResult {
@@ -225,7 +230,7 @@ export interface PayWithCreditsResult {
 }
 
 /** Why a balance changed (`customer.credits.updated`) */
-export type CreditsUpdateReason = 'topup' | 'purchase' | 'refund' | 'manual';
+export type CreditsUpdateReason = 'topup' | 'purchase' | 'manual';
 
 // ---------------------------------------------------------------- Licenses
 

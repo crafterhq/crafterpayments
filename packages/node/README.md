@@ -129,7 +129,7 @@ the dashboard rules (CrafterPayments orders only; the store share is taken from 
 
 Let your own users top up store credits and pay with them without a Crafter account. You identify the buyer with your
 own user id (`externalId`, 1-128 characters, no spaces); the balance lives in the store's credit system. Pro and
-Business plans (Free gets `403 plan_required`); test keys use a separate test balance. A storefront account of the
+Business plans (Free gets `403 plan_feature_unavailable`); test keys use a separate test balance. A storefront account of the
 same person has its own balance: balances are never merged.
 
 ```ts
@@ -157,7 +157,8 @@ try {
   const paid = await crafter.checkoutSessions.payWithCredits(cartSession.id, {
     billingCountry: 'DE',
     digitalContentWaiver: consent,
-    preContractConfirmation: consent,
+    // preContractConfirmation: only for billingCountry 'TR'
+    // expectedAmount and coupon are optional; expectedAmount guards against a changed price (409 checkout_amount_changed)
   });
   console.log(paid.orderId, paid.balanceAfter);
 } catch (error) {
@@ -168,6 +169,8 @@ try {
 }
 ```
 
+The withdrawal waiver for a credit top-up is collected on the hosted payment page, not in the create body. With a test key, `payWithCredits` returns an `orderId` like `test_order_<uuid>` and delivers nothing.
+
 `payWithCredits` is idempotent: a second call for the same session returns the same order. Cart sessions that hold
 random-reward products (crates, keys) are credits-only (`session.creditsOnly`): they need `customer.externalId` and a
 card payment is refused with `409 random_reward_credits_only`. Fees are charged once, at top-up; paying with credits
@@ -175,7 +178,7 @@ has no fee.
 
 Webhooks: `checkout.completed` of a top-up session has `data.purpose === 'credit_pack'` and
 `data.credits = { packId, amount, credits, balanceAfter }`; `customer.credits.updated` has
-`{ externalId, currency, balance, delta, reason: 'topup' | 'purchase' | 'refund' | 'manual', orderId?, sessionId? }`.
+`{ externalId, currency, balance, delta, reason: 'topup' | 'purchase' | 'manual', orderId?, sessionId? }`.
 
 ### Idempotency and retries
 

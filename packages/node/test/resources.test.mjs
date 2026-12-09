@@ -235,7 +235,7 @@ test('checkoutSessions.create credit_pack requires creditPackId and customer.ext
 });
 
 const CONSENT = { accepted: true, textVersion: 'v1', locale: 'en' };
-const PAY_BODY = { billingCountry: 'DE', digitalContentWaiver: CONSENT, preContractConfirmation: CONSENT };
+const PAY_BODY = { billingCountry: 'DE', digitalContentWaiver: CONSENT, expectedAmount: 10, coupon: 'WINTER' };
 
 test('checkoutSessions.payWithCredits POSTs the consents and returns the order', async () => {
   const result = { status: 'complete', orderId: 'order_1', paymentMethod: 'credits', amount: 10, currency: 'USD', balanceAfter: 40 };
@@ -280,9 +280,14 @@ test('other credit errors keep their generic classes', async () => {
     [409, 'random_reward_credits_only', mod.CrafterPaymentsConflictError],
     [409, 'credit_pack_inactive', mod.CrafterPaymentsConflictError],
     [404, 'credit_pack_not_found', mod.CrafterPaymentsNotFoundError],
-    [422, 'consent_required', mod.CrafterPaymentsInvalidRequestError],
+    [400, 'digital_content_waiver_required', mod.CrafterPaymentsInvalidRequestError],
+    [400, 'age_declaration_required', mod.CrafterPaymentsInvalidRequestError],
+    [400, 'pre_contract_confirmation_required', mod.CrafterPaymentsInvalidRequestError],
+    [409, 'checkout_amount_changed', mod.CrafterPaymentsConflictError],
+    [400, 'customer_external_id_required', mod.CrafterPaymentsInvalidRequestError],
+    [403, 'balance_top_up_unavailable', mod.CrafterPaymentsPermissionError],
     [422, 'topup_amount_out_of_range', mod.CrafterPaymentsInvalidRequestError],
-    [403, 'plan_required', mod.CrafterPaymentsPermissionError],
+    [403, 'plan_feature_unavailable', mod.CrafterPaymentsPermissionError],
   ];
   for (const [status, type, Klass] of cases) {
     const fetch = mockFetch([{ status, body: v1Error(type, 'x') }]);

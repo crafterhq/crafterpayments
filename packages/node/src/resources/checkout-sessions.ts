@@ -79,7 +79,8 @@ export class CheckoutSessions {
    * Pays a cart session with the customer's store credits (`customer.externalId` must be set on the session).
    * You collect the consents on your own site and send them here, as the card flow does. Idempotent: a second call
    * for the same session returns the same order. Throws `InsufficientCreditsError` (402) when the balance is too low,
-   * `409 checkout_session_not_open` and `422 consent_required`.
+   * `409 checkout_session_not_open`, `409 checkout_amount_changed` (when `expectedAmount` differs) and `400` consent errors
+   * (`digital_content_waiver_required`, `age_declaration_required`, `pre_contract_confirmation_required`).
    */
   payWithCredits(
     id: string,
@@ -89,7 +90,7 @@ export class CheckoutSessions {
     if (!body || typeof body !== 'object' || typeof body.billingCountry !== 'string' || !body.billingCountry)
       throw new CrafterPaymentsError({
         type: 'invalid_options',
-        message: 'checkoutSessions.payWithCredits requires { billingCountry, digitalContentWaiver, preContractConfirmation }.',
+        message: 'checkoutSessions.payWithCredits requires { billingCountry, digitalContentWaiver }.',
         param: 'billingCountry',
       });
     return this.client.request({ method: 'POST', path: `${sessionPath(id)}/pay-credits`, body, options });
