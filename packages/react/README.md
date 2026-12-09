@@ -34,6 +34,7 @@ types are included; there are no other runtime dependencies.
 | `<CheckoutButton createSession mode …>` | Accessible button that opens checkout on click. |
 | `<EmbeddedCheckout clientSecret …>` | Mounts embedded checkout into a div (Pro plans and above). |
 | `useCheckoutReturn(options?)` | For your success / cancel page: `{ result, loading }`. |
+| `useCredits(externalId, { load, enabled? })` | Store credit balance of one of your users: `{ credits, balance, currency, loading, error, refresh }`. `load` calls **your server** (the credit endpoints need a secret key). See [Store credits](#store-credits-headless). |
 | `handleReturn`, `CrafterPaymentsError` | Re-exported from `@crafterpayments/js`, along with its types. |
 
 Callbacks (on `useCheckout`, `<CheckoutButton>` and `<EmbeddedCheckout>`): `onLoaded`, `onComplete`, `onCancel`,
@@ -246,6 +247,60 @@ details are typed only into the payment provider's own fields.
 
 Appearance tokens (`theme`, `variables.*`, `showCardBrandIcon`) are listed in the
 [`@crafterpayments/js` README](../js/README.md#appearance). Logo and store name come from the store settings.
+
+## Store credits (headless)
+
+Your users can top up store credits and pay with them without a Crafter account; you identify them with your own user
+id (`externalId`). The credit endpoints (`GET /v1/credit-packs`, `GET /v1/customers/{externalId}/credits`, top-up
+sessions, `pay-credits`) need a secret key, so the browser talks to **your** routes and your server calls
+`@crafterpayments/node` (`crafter.creditPacks.list()`, `crafter.customers.credits(id)`,
+`crafter.checkoutSessions.create({ purpose: 'credit_pack', … })`). Pro and Business plans.
+
+`useCredits(externalId, { load })` loads the balance through your route, reloads when `externalId` changes (it never
+shows the previous user's balance), and gives you `refresh()` for after a top-up or a purchase:
+
+```tsx
+import { CheckoutButton, useCredits, type CreditPack } from '@crafterpayments/react';
+
+// Your server route must authenticate the user and read the externalId from the session, never from the query string.
+const load = async (_externalId: string, { signal }: { signal: AbortSignal }) =>
+  (await fetch('/api/credits', { signal })).json();
+
+// Unstyled: bring your own classes. Packs come from your own route (crafter.creditPacks.list()).
+export function CreditPackList({ packs, userId }: { packs: CreditPack[]; userId: string }) {
+  const { balance, currency, loading, error } = useCredits(userId, { load });
+  const createSession = async (creditPackId: string) => {
+    // Your route calls crafter.checkoutSessions.create({ purpose: 'credit_pack', creditPackId, customer: { externalId } })
+    const res = await fetch('/api/credit-packs/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ creditPackId }),
+    });
+    return res.json(); // { sessionId, clientSecret }
+  };
+
+  return (
+    <section aria-labelledby="credits-heading">
+      <h2 id="credits-heading">Credits</h2>
+      <p aria-live="polite">{loading ? 'Loading…' : error ? 'Could not load your balance.' : `${balance} ${currency ?? ''}`}</p>
+      <ul>
+        {packs.map((pack) => (
+          <li key={pack.id}>
+            <span>{pack.name}</span> <span>{pack.credits} credits</span>
+            {pack.bonusPercent > 0 && <span> (+{pack.bonusPercent}% bonus)</span>}
+            <CheckoutButton mode="redirect" createSession={() => createSession(pack.id)}>
+              Buy for {pack.price} {pack.currency}
+            </CheckoutButton>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+```
+
+After the buyer returns to your `successUrl`, call `refresh()` (or wait for the `customer.credits.updated` webhook on
+your server). A storefront account of the same person has its own balance; balances are never merged.
 
 ## Test mode
 

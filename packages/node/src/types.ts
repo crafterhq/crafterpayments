@@ -69,6 +69,8 @@ export interface CheckoutLineItemInput {
   quantity: number;
 }
 
+export type CheckoutPurpose = 'cart' | 'credit_pack';
+
 export interface CheckoutSessionCreateParams {
   /** 1-50 lines. Prices always come from your store catalog; there is no price field. */
   lineItems: CheckoutLineItemInput[];
@@ -137,7 +139,93 @@ export interface CheckoutSession {
   orderId: string | null;
   paymentId: string | null;
   completedAt: string | null;
+  /** `credit_pack` for a store credit top-up session; absent or `cart` for a normal cart session */
+  purpose?: CheckoutPurpose;
+  /** Credit top-up sessions only: the pack being bought and the credits it grants */
+  creditPack?: { id: string; credits: number } | null;
+  /** true when the cart holds credits-only products (crates / keys): pay with `payWithCredits`, a card is refused */
+  creditsOnly?: boolean;
 }
+
+// ---------------------------------------------------------------- Store credits (headless)
+
+/** A credit pack of the store, in the store currency (`GET /v1/credit-packs`, active packs only) */
+export interface CreditPack {
+  id: string;
+  name: string;
+  /** Price in `currency` */
+  price: number;
+  currency: string;
+  bonusPercent: number;
+  /** Credits the buyer receives, bonus included */
+  credits: number;
+  active: boolean;
+}
+
+export interface CreditPackList {
+  data: CreditPack[];
+}
+
+/** `GET /v1/customers/{externalId}/credits`. An unknown customer is `exists: false, balance: 0` (still 200). */
+export interface CustomerCredits {
+  externalId: string;
+  currency: string;
+  balance: number;
+  exists: boolean;
+  updatedAt: string | null;
+}
+
+/** Buyer of a credit top-up session. `externalId` (your own user id, 1-128 characters, no spaces) is required. */
+export interface CreditCustomerInput {
+  externalId: string;
+  email?: string | null;
+  player?: CheckoutPlayer | null;
+}
+
+/** `POST /v1/checkout/sessions` with `purpose: 'credit_pack'`: tops up the balance of `customer.externalId` */
+export interface CreditPackSessionCreateParams {
+  purpose: 'credit_pack';
+  creditPackId: string;
+  customer: CreditCustomerInput;
+  successUrl?: string;
+  cancelUrl?: string;
+  locale?: string;
+  currency?: string;
+  uiMode?: CheckoutUiMode;
+  clientReferenceId?: string | null;
+  metadata?: Record<string, string>;
+  expiresInSeconds?: number;
+}
+
+/** A checkout consent as the card flow sends it; you collect it on your own site */
+export interface CheckoutConsent {
+  accepted: true;
+  /** Version of the text shown next to the checkbox */
+  textVersion: string;
+  /** Locale the consent was given in, e.g. `en`, `pt-BR` */
+  locale: string;
+}
+
+/** Body of `POST /v1/checkout/sessions/{id}/pay-credits` */
+export interface PayWithCreditsParams {
+  /** Buyer country, ISO 3166-1 alpha-2 */
+  billingCountry: string;
+  digitalContentWaiver: CheckoutConsent;
+  ageDeclaration?: CheckoutConsent;
+  preContractConfirmation: CheckoutConsent;
+}
+
+export interface PayWithCreditsResult {
+  status: 'complete';
+  orderId: string;
+  paymentMethod: 'credits';
+  amount: number;
+  currency: string;
+  balanceAfter: number;
+}
+
+/** Why a balance changed (`customer.credits.updated`) */
+export type CreditsUpdateReason = 'topup' | 'purchase' | 'refund' | 'manual';
 
 // ---------------------------------------------------------------- Licenses
 
@@ -328,6 +416,7 @@ export interface WebhookEndpointSecret {
 
 export type WebhookEventType =
   | 'checkout.completed'
+  | 'customer.credits.updated'
   | 'checkout.expired'
   | 'order.paid'
   | 'order.refunded'
@@ -388,6 +477,33 @@ export interface CheckoutCompletedData {
   customer: { externalId: string | null; email: string | null; player: CheckoutPlayer | null };
   basket: Array<{ id: string; name: string; quantity: number; price: number }>;
   deliveryStatus: string;
+  /** `credit_pack` for a credit top-up session; absent or `cart` otherwise */
+  purpose?: CheckoutPurpose;
+  /** Credit top-up sessions only */
+  credits?: CheckoutCompletedCredits;
+}
+
+/** `credits` of a completed top-up session: what was bought and the balance afterwards */
+export interface CheckoutCompletedCredits {
+  packId: string;
+  /** Amount paid, in `currency` of the event */
+  amount: number;
+  /** Credits added to the balance */
+  credits: number;
+  balanceAfter: number;
+}
+
+/** `data` of `customer.credits.updated` */
+export interface CustomerCreditsUpdatedData {
+  externalId: string;
+  currency: string;
+  /** Balance after the change */
+  balance: number;
+  /** Signed change: positive for top-ups and refunds, negative for purchases */
+  delta: number;
+  reason: CreditsUpdateReason;
+  orderId?: string;
+  sessionId?: string;
 }
 
 export interface CheckoutExpiredData {
@@ -422,6 +538,7 @@ interface WebhookEventBase<T extends string, D> {
 export type WebhookEvent =
   | WebhookEventBase<'checkout.completed', CheckoutCompletedData>
   | WebhookEventBase<'checkout.expired', CheckoutExpiredData>
+  | WebhookEventBase<'customer.credits.updated', CustomerCreditsUpdatedData>
   | WebhookEventBase<'order.chargeback', OrderChargebackData>
   | WebhookEventBase<SubscriptionEventType, SubscriptionEventData>
   | WebhookEventBase<'order.paid' | 'order.refunded' | 'order.delivery_failed' | 'delivery.requested', Record<string, any>>;

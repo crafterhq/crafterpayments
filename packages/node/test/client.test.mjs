@@ -52,7 +52,7 @@ test('create sends auth, version and an automatic Idempotency-Key', async () => 
   assert.equal(call.headers['Crafter-Version'], '2026-12');
   assert.equal(call.headers['Content-Type'], 'application/json');
   assert.match(call.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/);
-  assert.match(call.headers['User-Agent'], /^crafterpayments-node\/0\.2\.0 node\//);
+  assert.match(call.headers['User-Agent'], /^crafterpayments-node\/0\.3\.0 node\//);
   assert.deepEqual(call.body, { lineItems: [{ productId: 'prod_1', quantity: 1 }] });
   assert.equal(session.lastResponse.requestId, 'req_abc');
   assert.equal(session.lastResponse.idempotencyKey, call.headers['Idempotency-Key']);

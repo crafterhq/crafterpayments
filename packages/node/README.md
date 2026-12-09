@@ -70,6 +70,9 @@ the buyer starts paying, because tax is calculated on the payment page from the 
 crafter.checkoutSessions.create(params, options?)   // POST /v1/checkout/sessions
 crafter.checkoutSessions.retrieve(id, options?)     // GET  /v1/checkout/sessions/:id
 crafter.checkoutSessions.cancel(id, options?)       // POST /v1/checkout/sessions/:id/cancel
+crafter.checkoutSessions.payWithCredits(id, body, options?) // POST /v1/checkout/sessions/:id/pay-credits
+crafter.creditPacks.list(options?)                  // GET  /v1/credit-packs
+crafter.customers.credits(externalId, options?)     // GET  /v1/customers/:externalId/credits
 crafter.licenses.verify(params, options?)           // POST /v1/licenses/verify
 crafter.licenses.deactivate(params, options?)       // POST /v1/licenses/deactivate
 
@@ -122,6 +125,58 @@ saveSecret(endpoint.secret);
 Subscriptions and refunds work with live keys on live records and with test keys on test records. A refund follows
 the dashboard rules (CrafterPayments orders only; the store share is taken from your available balance).
 
+### Store credits (headless)
+
+Let your own users top up store credits and pay with them without a Crafter account. You identify the buyer with your
+own user id (`externalId`, 1-128 characters, no spaces); the balance lives in the store's credit system. Pro and
+Business plans (Free gets `403 plan_required`); test keys use a separate test balance. A storefront account of the
+same person has its own balance: balances are never merged.
+
+```ts
+import { InsufficientCreditsError } from '@crafterpayments/node';
+
+// 1. Active packs, in the store currency
+const { data: packs } = await crafter.creditPacks.list();
+
+// 2. Balance of one of your users (unknown id: { exists: false, balance: 0 })
+const credits = await crafter.customers.credits('user_42');
+console.log(credits.balance, credits.currency);
+
+// 3. Top up: redirect the buyer to session.url; the credits arrive after payment
+const topUp = await crafter.checkoutSessions.create({
+  purpose: 'credit_pack',
+  creditPackId: packs[0].id,
+  customer: { externalId: 'user_42', email: 'buyer@example.com' },
+  successUrl: 'https://example.com/wallet?session={CHECKOUT_SESSION_ID}',
+  cancelUrl: 'https://example.com/wallet',
+});
+
+// 4. Pay a cart session with credits (the session needs customer.externalId)
+const consent = { accepted: true, textVersion: 'v1', locale: 'en' } as const;
+try {
+  const paid = await crafter.checkoutSessions.payWithCredits(cartSession.id, {
+    billingCountry: 'DE',
+    digitalContentWaiver: consent,
+    preContractConfirmation: consent,
+  });
+  console.log(paid.orderId, paid.balanceAfter);
+} catch (error) {
+  if (error instanceof InsufficientCreditsError) {
+    console.log(`Balance ${error.balance} ${error.currency}, ${error.required} needed`); // offer a top-up
+  }
+  throw error;
+}
+```
+
+`payWithCredits` is idempotent: a second call for the same session returns the same order. Cart sessions that hold
+random-reward products (crates, keys) are credits-only (`session.creditsOnly`): they need `customer.externalId` and a
+card payment is refused with `409 random_reward_credits_only`. Fees are charged once, at top-up; paying with credits
+has no fee.
+
+Webhooks: `checkout.completed` of a top-up session has `data.purpose === 'credit_pack'` and
+`data.credits = { packId, amount, credits, balanceAfter }`; `customer.credits.updated` has
+`{ externalId, currency, balance, delta, reason: 'topup' | 'purchase' | 'refund' | 'manual', orderId?, sessionId? }`.
+
 ### Idempotency and retries
 
 Every POST carries an `Idempotency-Key`. When you do not pass one the SDK generates a UUID, and every retry of that
@@ -163,6 +218,7 @@ try {
 | `CrafterPaymentsInvalidRequestError` | 400, 422 | `validation_failed`, `checkout_line_items_invalid`, `checkout_return_url_not_allowed` |
 | `CrafterPaymentsNotFoundError` | 404 | `checkout_session_not_found` |
 | `CrafterPaymentsConflictError` | 409 | `checkout_session_not_open`, `checkout_payment_in_progress`, `idempotency_key_reused` |
+| `InsufficientCreditsError` | 402 | `insufficient_credits` (`error.balance`, `error.required`, `error.currency`) |
 | `CrafterPaymentsRateLimitError` | 429 | `too_many_requests` (`error.retryAfter` in seconds) |
 | `CrafterPaymentsAPIError` | 5xx | `internal_server_error` |
 | `CrafterPaymentsConnectionError` | none | `connection_error`, `timeout`, `request_aborted` |
@@ -227,7 +283,7 @@ X-Crafter-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body
 `toleranceSec` (default 300 seconds) and returns the parsed event. The signature covers the exact bytes, so pass
 the **raw** request body, never a parsed and re-serialized object.
 
-Events: `checkout.completed`, `checkout.expired`, `order.paid`, `order.refunded`, `order.delivery_failed`,
+Events: `checkout.completed`, `checkout.expired`, `customer.credits.updated`, `order.paid`, `order.refunded`, `order.delivery_failed`,
 `order.chargeback`, `delivery.requested`, and for recurring products `subscription.created`, `subscription.renewed`,
 `subscription.cancelled`, `subscription.payment_failed`, `subscription.past_due`. Deliveries are retried (up to 6 attempts) with the same `id` (also sent as
 `X-Crafter-Delivery`), so deduplicate on `event.id`. Respond with a 2xx quickly and do slow work afterwards.

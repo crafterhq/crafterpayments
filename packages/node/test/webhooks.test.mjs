@@ -121,3 +121,34 @@ test('subscription events verify like every other event (#696)', () => {
   assert.equal(event.event, 'subscription.renewed');
   assert.equal(event.data.orderId, 'order_2');
 });
+
+test('credit events: customer.credits.updated and checkout.completed with credits parse through constructEvent', () => {
+  const updated = JSON.stringify({
+    event: 'customer.credits.updated',
+    id: 'dlv_c1',
+    version: '2026-12',
+    createdAt: '2026-12-09T00:00:00.000Z',
+    livemode: false,
+    data: { externalId: 'user_42', currency: 'USD', balance: 55, delta: 55, reason: 'topup', sessionId: SID },
+  });
+  const event = webhooks.constructEvent(updated, backendSignWebhook(SECRET, now(), updated), SECRET);
+  assert.equal(event.event, 'customer.credits.updated');
+  assert.equal(event.data.delta, 55);
+  assert.equal(event.data.reason, 'topup');
+
+  const completed = JSON.stringify({
+    event: 'checkout.completed',
+    id: 'dlv_c2',
+    version: '2026-12',
+    createdAt: '2026-12-09T00:00:00.000Z',
+    livemode: false,
+    data: {
+      checkoutSession: { id: SID },
+      purpose: 'credit_pack',
+      credits: { packId: 'pack_1', amount: 5, credits: 55, balanceAfter: 55 },
+    },
+  });
+  const done = webhooks.constructEvent(completed, backendSignWebhook(SECRET, now(), completed), SECRET);
+  assert.equal(done.data.purpose, 'credit_pack');
+  assert.equal(done.data.credits.balanceAfter, 55);
+});

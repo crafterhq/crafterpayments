@@ -1,6 +1,6 @@
 {
   "name": "@crafterpayments/node",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "CrafterPayments server SDK for Node.js: checkout sessions, license verification, webhook and return signature verification.",
   "type": "module",
   "main": "./dist/index.cjs",
