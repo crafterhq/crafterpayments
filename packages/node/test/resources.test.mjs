@@ -169,3 +169,141 @@ test('webhookEndpoints: create, update, delete and rotate', async () => {
   assert.equal(fetch.calls[3].init.body, undefined);
   assert.throws(() => c.webhookEndpoints.retrieve('../x'), { type: 'invalid_webhook_endpoint_id' });
 });
+
+// ---------------------------------------------------------------- Store credits (headless)
+
+const PACK = { id: 'pack_1', name: '500 credits', price: 5, currency: 'USD', bonusPercent: 10, credits: 550, active: true };
+const CSID = 'cs_test_' + 'Ab12Cd34Ef56Gh78Ij90Kl12';
+
+test('creditPacks.list GETs /v1/credit-packs', async () => {
+  const fetch = mockFetch([{ body: { data: [PACK] } }]);
+  const res = await client(fetch).creditPacks.list();
+  assert.deepEqual(res.data, [PACK]);
+  assert.equal(new URL(fetch.calls[0].url).pathname, '/v1/credit-packs');
+  assert.equal(fetch.calls[0].init.method, 'GET');
+  assert.equal(fetch.calls[0].headers['Idempotency-Key'], undefined);
+});
+
+test('customers.credits GETs the balance and encodes the external id', async () => {
+  const body = { externalId: 'user 42', currency: 'USD', balance: 12.5, exists: true, updatedAt: '2026-12-09T10:00:00.000Z' };
+  const fetch = mockFetch([{ body }, { body: { externalId: 'u_9', currency: 'USD', balance: 0, exists: false, updatedAt: null } }]);
+  const c = client(fetch);
+  assert.throws(() => c.customers.credits('user 42'), { type: 'invalid_external_id' }); // whitespace is not allowed
+  const res = await c.customers.credits('user/42?x');
+  assert.equal(res.balance, 12.5);
+  assert.equal(new URL(fetch.calls[0].url).pathname, '/v1/customers/user%2F42%3Fx/credits');
+  const unknown = await c.customers.credits('u_9');
+  assert.equal(unknown.exists, false);
+  assert.equal(unknown.balance, 0);
+});
+
+test('customers.credits validates the external id before any request', () => {
+  const fetch = mockFetch([]);
+  const c = client(fetch);
+  assert.throws(() => c.customers.credits(''), { type: 'invalid_external_id' });
+  assert.throws(() => c.customers.credits('x'.repeat(129)), { type: 'invalid_external_id' });
+  assert.throws(() => c.customers.credits(undefined), { type: 'invalid_external_id' });
+  assert.equal(fetch.calls.length, 0);
+});
+
+test('checkoutSessions.create sends a credit_pack top-up session', async () => {
+  const session = { id: CSID, object: 'checkout.session', purpose: 'credit_pack', creditPack: { id: 'pack_1', credits: 550 } };
+  const fetch = mockFetch([{ body: session }]);
+  const params = {
+    purpose: 'credit_pack',
+    creditPackId: 'pack_1',
+    customer: { externalId: 'user_42', email: 'buyer@example.test' },
+    successUrl: 'https://shop.example.test/ok',
+    cancelUrl: 'https://shop.example.test/cancel',
+  };
+  const res = await client(fetch).checkoutSessions.create(params);
+  assert.equal(res.creditPack.credits, 550);
+  assert.equal(new URL(fetch.calls[0].url).pathname, '/v1/checkout/sessions');
+  assert.deepEqual(fetch.calls[0].body, params);
+  assert.ok(fetch.calls[0].headers['Idempotency-Key']);
+});
+
+test('checkoutSessions.create credit_pack requires creditPackId and customer.externalId', () => {
+  const fetch = mockFetch([]);
+  const c = client(fetch);
+  assert.throws(() => c.checkoutSessions.create({ purpose: 'credit_pack', customer: { externalId: 'u' } }), { param: 'creditPackId' });
+  assert.throws(() => c.checkoutSessions.create({ purpose: 'credit_pack', creditPackId: 'p', customer: {} }), {
+    param: 'customer.externalId',
+  });
+  assert.throws(() => c.checkoutSessions.create({ purpose: 'credit_pack', creditPackId: 'p' }), { param: 'customer.externalId' });
+  assert.equal(fetch.calls.length, 0);
+});
+
+const CONSENT = { accepted: true, textVersion: 'v1', locale: 'en' };
+const PAY_BODY = { billingCountry: 'DE', digitalContentWaiver: CONSENT, expectedAmount: 10, coupon: 'WINTER' };
+
+test('checkoutSessions.payWithCredits POSTs the consents and returns the order', async () => {
+  const result = { status: 'complete', orderId: 'order_1', paymentMethod: 'credits', amount: 10, currency: 'USD', balanceAfter: 40 };
+  const fetch = mockFetch([{ body: result }]);
+  const res = await client(fetch).checkoutSessions.payWithCredits(CSID, PAY_BODY, { idempotencyKey: 'pay-1' });
+  assert.equal(res.balanceAfter, 40);
+  assert.equal(new URL(fetch.calls[0].url).pathname, `/v1/checkout/sessions/${CSID}/pay-credits`);
+  assert.equal(fetch.calls[0].init.method, 'POST');
+  assert.deepEqual(fetch.calls[0].body, PAY_BODY);
+  assert.equal(fetch.calls[0].headers['Idempotency-Key'], 'pay-1');
+});
+
+test('checkoutSessions.payWithCredits validates the session id and body', () => {
+  const c = client(mockFetch([]));
+  assert.throws(() => c.checkoutSessions.payWithCredits('nope', PAY_BODY), { type: 'invalid_session_id' });
+  assert.throws(() => c.checkoutSessions.payWithCredits(CSID, {}), { param: 'billingCountry' });
+});
+
+test('402 insufficient_credits becomes InsufficientCreditsError with balance, required and currency', async () => {
+  const fetch = mockFetch([
+    {
+      status: 402,
+      body: v1Error('insufficient_credits', 'Not enough credits.', { details: { balance: 3, required: 10, currency: 'USD' } }),
+    },
+  ]);
+  await assert.rejects(client(fetch).checkoutSessions.payWithCredits(CSID, PAY_BODY), (error) => {
+    assert.ok(error instanceof mod.InsufficientCreditsError);
+    assert.ok(error instanceof mod.CrafterPaymentsError);
+    assert.equal(error.type, 'insufficient_credits');
+    assert.equal(error.status, 402);
+    assert.equal(error.balance, 3);
+    assert.equal(error.required, 10);
+    assert.equal(error.currency, 'USD');
+    assert.equal(error.requestId, 'req_123');
+    return true;
+  });
+});
+
+test('other credit errors keep their generic classes', async () => {
+  const cases = [
+    [409, 'checkout_session_not_open', mod.CrafterPaymentsConflictError],
+    [409, 'random_reward_credits_only', mod.CrafterPaymentsConflictError],
+    [409, 'credit_pack_inactive', mod.CrafterPaymentsConflictError],
+    [404, 'credit_pack_not_found', mod.CrafterPaymentsNotFoundError],
+    [400, 'digital_content_waiver_required', mod.CrafterPaymentsInvalidRequestError],
+    [400, 'age_declaration_required', mod.CrafterPaymentsInvalidRequestError],
+    [400, 'pre_contract_confirmation_required', mod.CrafterPaymentsInvalidRequestError],
+    [409, 'checkout_amount_changed', mod.CrafterPaymentsConflictError],
+    [400, 'customer_external_id_required', mod.CrafterPaymentsInvalidRequestError],
+    [403, 'balance_top_up_unavailable', mod.CrafterPaymentsPermissionError],
+    [422, 'topup_amount_out_of_range', mod.CrafterPaymentsInvalidRequestError],
+    [403, 'plan_feature_unavailable', mod.CrafterPaymentsPermissionError],
+  ];
+  for (const [status, type, Klass] of cases) {
+    const fetch = mockFetch([{ status, body: v1Error(type, 'x') }]);
+    await assert.rejects(client(fetch).checkoutSessions.payWithCredits(CSID, PAY_BODY), (error) => {
+      assert.ok(error instanceof Klass, type);
+      assert.ok(!(error instanceof mod.InsufficientCreditsError));
+      assert.equal(error.type, type);
+      return true;
+    });
+  }
+});
+
+test('a 402 with another type is not an InsufficientCreditsError', async () => {
+  const fetch = mockFetch([{ status: 402, body: v1Error('payment_required', 'x') }]);
+  await assert.rejects(client(fetch).creditPacks.list(), (error) => {
+    assert.ok(!(error instanceof mod.InsufficientCreditsError));
+    return true;
+  });
+});

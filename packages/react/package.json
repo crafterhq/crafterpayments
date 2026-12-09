@@ -1,6 +1,6 @@
 {
   "name": "@crafterpayments/react",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "CrafterPayments for React: provider, hooks, checkout button and embedded checkout. Next.js App Router ready.",
   "type": "module",
   "main": "./dist/index.cjs",

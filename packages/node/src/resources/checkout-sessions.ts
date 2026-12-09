@@ -1,6 +1,14 @@
 import { CrafterPaymentsError } from '../errors';
 import type { CrafterPayments } from '../client';
-import type { CheckoutSession, CheckoutSessionCreateParams, RequestOptions, WithResponse } from '../types';
+import type {
+  CheckoutSession,
+  CheckoutSessionCreateParams,
+  CreditPackSessionCreateParams,
+  PayWithCreditsParams,
+  PayWithCreditsResult,
+  RequestOptions,
+  WithResponse,
+} from '../types';
 
 const SESSION_ID = /^cs_(test|live)_[A-Za-z0-9]{22,40}$/;
 
@@ -22,8 +30,34 @@ export class CheckoutSessions {
    * SDK for embedded / popup checkout. Prices come from your catalog; `amountTotal` and `currency` are null until
    * the buyer starts paying (tax depends on their billing country).
    */
-  create(params: CheckoutSessionCreateParams, options?: RequestOptions): Promise<WithResponse<CheckoutSession>> {
-    if (!params || typeof params !== 'object' || !Array.isArray(params.lineItems))
+  create(params: CheckoutSessionCreateParams, options?: RequestOptions): Promise<WithResponse<CheckoutSession>>;
+  /**
+   * Creates a store credit top-up session (`purpose: 'credit_pack'`). `customer.externalId` is required; after a
+   * successful payment the credits are added to that customer's balance (`checkout.completed` carries `credits`).
+   */
+  create(params: CreditPackSessionCreateParams, options?: RequestOptions): Promise<WithResponse<CheckoutSession>>;
+  create(
+    params: CheckoutSessionCreateParams | CreditPackSessionCreateParams,
+    options?: RequestOptions,
+  ): Promise<WithResponse<CheckoutSession>> {
+    if (params && typeof params === 'object' && (params as { purpose?: unknown }).purpose === 'credit_pack') {
+      const pack = params as CreditPackSessionCreateParams;
+      if (typeof pack.creditPackId !== 'string' || !pack.creditPackId)
+        throw new CrafterPaymentsError({
+          type: 'invalid_options',
+          message: 'checkoutSessions.create with purpose "credit_pack" requires { creditPackId }.',
+          param: 'creditPackId',
+        });
+      if (!pack.customer || typeof pack.customer.externalId !== 'string' || !pack.customer.externalId)
+        throw new CrafterPaymentsError({
+          type: 'invalid_options',
+          message: 'checkoutSessions.create with purpose "credit_pack" requires { customer: { externalId } }.',
+          param: 'customer.externalId',
+        });
+      return this.client.request({ method: 'POST', path: '/checkout/sessions', body: params, options });
+    }
+    const cart = params as CheckoutSessionCreateParams;
+    if (!cart || typeof cart !== 'object' || !Array.isArray(cart.lineItems))
       throw new CrafterPaymentsError({
         type: 'invalid_options',
         message: 'checkoutSessions.create requires { lineItems: [{ productId, quantity }] }.',
@@ -39,5 +73,26 @@ export class CheckoutSessions {
   /** Cancels an open session. Calling it again on a canceled session returns it unchanged. */
   cancel(id: string, options?: RequestOptions): Promise<WithResponse<CheckoutSession>> {
     return this.client.request({ method: 'POST', path: `${sessionPath(id)}/cancel`, options });
+  }
+
+  /**
+   * Pays a cart session with the customer's store credits (`customer.externalId` must be set on the session).
+   * You collect the consents on your own site and send them here, as the card flow does. Idempotent: a second call
+   * for the same session returns the same order. Throws `InsufficientCreditsError` (402) when the balance is too low,
+   * `409 checkout_session_not_open`, `409 checkout_amount_changed` (when `expectedAmount` differs) and `400` consent errors
+   * (`digital_content_waiver_required`, `age_declaration_required`, `pre_contract_confirmation_required`).
+   */
+  payWithCredits(
+    id: string,
+    body: PayWithCreditsParams,
+    options?: RequestOptions,
+  ): Promise<WithResponse<PayWithCreditsResult>> {
+    if (!body || typeof body !== 'object' || typeof body.billingCountry !== 'string' || !body.billingCountry)
+      throw new CrafterPaymentsError({
+        type: 'invalid_options',
+        message: 'checkoutSessions.payWithCredits requires { billingCountry, digitalContentWaiver }.',
+        param: 'billingCountry',
+      });
+    return this.client.request({ method: 'POST', path: `${sessionPath(id)}/pay-credits`, body, options });
   }
 }

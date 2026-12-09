@@ -15,6 +15,8 @@ export {
 } from './webhooks';
 export type { ParsedSignatureHeader, ReturnParamsInput, VerifiedReturn } from './webhooks';
 export type { CheckoutSessions } from './resources/checkout-sessions';
+export type { CreditPacks } from './resources/credit-packs';
+export type { Customers } from './resources/customers';
 export type { Licenses } from './resources/licenses';
 export type { Subscriptions } from './resources/subscriptions';
 export type { Refunds } from './resources/refunds';

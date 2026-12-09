@@ -8,6 +8,8 @@ export { EmbeddedCheckout } from './EmbeddedCheckout';
 export type { EmbeddedCheckoutProps } from './EmbeddedCheckout';
 export { useCheckoutReturn } from './useCheckoutReturn';
 export type { UseCheckoutReturnResult } from './useCheckoutReturn';
+export { useCredits } from './useCredits';
+export type { CreditPack, CustomerCredits, UseCreditsOptions, UseCreditsResult } from './useCredits';
 
 export { handleReturn, CrafterPaymentsError } from '@crafterpayments/js';
 export type {

@@ -61,6 +61,25 @@ export class CrafterPaymentsRateLimitError extends CrafterPaymentsError {
     return Number.isFinite(value) ? value : undefined;
   }
 }
+/**
+ * 402 `insufficient_credits`: the balance does not cover the session (`pay-credits`). `balance` and `required` are in
+ * `currency`; top up with a `credit_pack` session and try again.
+ */
+export class InsufficientCreditsError extends CrafterPaymentsError {
+  /** Current balance of the customer */
+  readonly balance: number;
+  /** Credits the session needs */
+  readonly required: number;
+  readonly currency: string;
+
+  constructor(init: CrafterPaymentsErrorInit) {
+    super(init);
+    const d = init.details && typeof init.details === 'object' ? (init.details as Record<string, unknown>) : {};
+    this.balance = typeof d.balance === 'number' ? d.balance : 0;
+    this.required = typeof d.required === 'number' ? d.required : 0;
+    this.currency = typeof d.currency === 'string' ? d.currency : '';
+  }
+}
 /** 5xx or an unexpected response */
 export class CrafterPaymentsAPIError extends CrafterPaymentsError {}
 /** Network failure or timeout (no response received) */
@@ -117,6 +136,8 @@ export function errorFromResponse(status: number, body: unknown, headers: Record
   }
   const requestId =
     (typeof inner.requestId === 'string' && inner.requestId) || headers['x-request-id'] || undefined;
+  if (status === 402 && type === 'insufficient_credits')
+    return new InsufficientCreditsError({ type, message, status, requestId, param, details, headers });
   const ErrorClass = errorClassForStatus(status);
   return new ErrorClass({ type, message, status, requestId, param, details, headers });
 }

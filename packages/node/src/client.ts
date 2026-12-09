@@ -6,6 +6,8 @@ import {
   errorFromResponse,
 } from './errors';
 import { CheckoutSessions } from './resources/checkout-sessions';
+import { CreditPacks } from './resources/credit-packs';
+import { Customers } from './resources/customers';
 import { Licenses } from './resources/licenses';
 import { Refunds } from './resources/refunds';
 import { Subscriptions } from './resources/subscriptions';
@@ -125,6 +127,10 @@ export class CrafterPayments {
   readonly verifyReturnSignature = verifyReturnSignature;
 
   readonly checkoutSessions: CheckoutSessions;
+  /** Store credit packs (`/v1/credit-packs`) */
+  readonly creditPacks: CreditPacks;
+  /** Customers by your own user id: store credit balance (`/v1/customers/{externalId}/credits`) */
+  readonly customers: Customers;
   readonly licenses: Licenses;
   readonly subscriptions: Subscriptions;
   readonly refunds: Refunds;
@@ -160,6 +166,8 @@ export class CrafterPayments {
     this.#userAgent = `crafterpayments-node/${SDK_VERSION} node/${nodeVersion}${config.appInfo ? ` ${config.appInfo}` : ''}`;
 
     this.checkoutSessions = new CheckoutSessions(this);
+    this.creditPacks = new CreditPacks(this);
+    this.customers = new Customers(this);
     this.licenses = new Licenses(this);
     this.subscriptions = new Subscriptions(this);
     this.refunds = new Refunds(this);
