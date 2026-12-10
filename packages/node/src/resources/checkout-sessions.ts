@@ -4,6 +4,7 @@ import type {
   CheckoutSession,
   CheckoutSessionCreateParams,
   CreditPackSessionCreateParams,
+  CreditTopupSessionCreateParams,
   PayWithCreditsParams,
   PayWithCreditsResult,
   RequestOptions,
@@ -36,10 +37,31 @@ export class CheckoutSessions {
    * successful payment the credits are added to that customer's balance (`checkout.completed` carries `credits`).
    */
   create(params: CreditPackSessionCreateParams, options?: RequestOptions): Promise<WithResponse<CheckoutSession>>;
+  /**
+   * Creates a free-amount store credit top-up session (`purpose: 'credit_topup'`). `amount` (store currency, at least
+   * 0.01) and `customer.externalId` are required; the customer gets `amount` credits after payment.
+   */
+  create(params: CreditTopupSessionCreateParams, options?: RequestOptions): Promise<WithResponse<CheckoutSession>>;
   create(
-    params: CheckoutSessionCreateParams | CreditPackSessionCreateParams,
+    params: CheckoutSessionCreateParams | CreditPackSessionCreateParams | CreditTopupSessionCreateParams,
     options?: RequestOptions,
   ): Promise<WithResponse<CheckoutSession>> {
+    if (params && typeof params === 'object' && (params as { purpose?: unknown }).purpose === 'credit_topup') {
+      const topup = params as CreditTopupSessionCreateParams;
+      if (typeof topup.amount !== 'number' || !(topup.amount >= 0.01))
+        throw new CrafterPaymentsError({
+          type: 'invalid_options',
+          message: 'checkoutSessions.create with purpose "credit_topup" requires { amount } of at least 0.01.',
+          param: 'amount',
+        });
+      if (!topup.customer || typeof topup.customer.externalId !== 'string' || !topup.customer.externalId)
+        throw new CrafterPaymentsError({
+          type: 'invalid_options',
+          message: 'checkoutSessions.create with purpose "credit_topup" requires { customer: { externalId } }.',
+          param: 'customer.externalId',
+        });
+      return this.client.request({ method: 'POST', path: '/checkout/sessions', body: params, options });
+    }
     if (params && typeof params === 'object' && (params as { purpose?: unknown }).purpose === 'credit_pack') {
       const pack = params as CreditPackSessionCreateParams;
       if (typeof pack.creditPackId !== 'string' || !pack.creditPackId)
@@ -81,6 +103,8 @@ export class CheckoutSessions {
    * for the same session returns the same order. Throws `InsufficientCreditsError` (402) when the balance is too low,
    * `409 checkout_session_not_open`, `409 checkout_amount_changed` (when `expectedAmount` differs) and `400` consent errors
    * (`digital_content_waiver_required`, `age_declaration_required`, `pre_contract_confirmation_required`).
+   * Renewals: pass `offSession` (`reason`, `consentedAt`, `consentReference`); it is stored on the order as dispute
+   * evidence. Without it the call behaves as before.
    */
   payWithCredits(
     id: string,

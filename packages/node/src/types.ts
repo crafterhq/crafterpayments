@@ -67,12 +67,25 @@ export interface CheckoutLineItemInput {
   productId: string;
   /** 1-99 */
   quantity: number;
+  /**
+   * Dynamic price (Business plan, secret key only). Required for a product with `pricing.mode: 'dynamic'`, not
+   * allowed for a fixed price product.
+   */
+  price?: CheckoutLinePrice;
 }
 
-export type CheckoutPurpose = 'cart' | 'credit_pack';
+/** Unit price of a dynamic price line */
+export interface CheckoutLinePrice {
+  /** Unit price in the store currency, 2 decimals, between the product's `pricing.min` and `pricing.max` */
+  amount: number;
+  /** 1-120 characters, plain text; stored on the order line and printed on the receipt and invoice */
+  description: string;
+}
+
+export type CheckoutPurpose = 'cart' | 'credit_pack' | 'credit_topup';
 
 export interface CheckoutSessionCreateParams {
-  /** 1-50 lines. Prices always come from your store catalog; there is no price field. */
+  /** 1-50 lines. Prices come from your store catalog; only dynamic price products take a `price` on the line. */
   lineItems: CheckoutLineItemInput[];
   customer?: {
     email?: string | null;
@@ -139,10 +152,12 @@ export interface CheckoutSession {
   orderId: string | null;
   paymentId: string | null;
   completedAt: string | null;
-  /** `credit_pack` for a store credit top-up session; absent or `cart` for a normal cart session */
+  /** `credit_pack` / `credit_topup` for a store credit top-up session; `cart` for a normal cart session */
   purpose: CheckoutPurpose;
-  /** Credit top-up sessions: the pack being bought and the credits it grants; null otherwise */
+  /** `credit_pack` sessions: the pack being bought and the credits it grants; null otherwise */
   creditPack: { id: string; credits: number } | null;
+  /** `credit_topup` sessions: the free amount and the credits it grants; null otherwise */
+  creditTopup?: { amount: number; credits: number } | null;
   /** true when the cart holds credits-only products (crates / keys): pay with `payWithCredits`, a card is refused */
   creditsOnly: boolean;
 }
@@ -197,6 +212,22 @@ export interface CreditPackSessionCreateParams {
   expiresInSeconds?: number;
 }
 
+/** `POST /v1/checkout/sessions` with `purpose: 'credit_topup'`: tops up `amount` credits (amount x 1) for `customer.externalId` */
+export interface CreditTopupSessionCreateParams {
+  purpose: 'credit_topup';
+  /** Amount in the store currency, at least 0.01 */
+  amount: number;
+  customer: CreditCustomerInput;
+  successUrl?: string;
+  cancelUrl?: string;
+  locale?: string;
+  currency?: string;
+  uiMode?: CheckoutUiMode;
+  clientReferenceId?: string | null;
+  metadata?: Record<string, string>;
+  expiresInSeconds?: number;
+}
+
 /** A checkout consent as the card flow sends it; you collect it on your own site */
 export interface CheckoutConsent {
   accepted: true;
@@ -204,6 +235,15 @@ export interface CheckoutConsent {
   textVersion: string;
   /** Locale the consent was given in, e.g. `en`, `pt-BR` */
   locale: string;
+}
+
+/** Consent record for a payment you start without the buyer present (a renewal) */
+export interface OffSessionConsent {
+  reason: 'renewal' | 'auto_topup_spend' | 'other';
+  /** When the customer agreed (ISO 8601, must be in the past) */
+  consentedAt: string;
+  /** Your own reference of the consent (1-100 characters), e.g. the auto-renew record id */
+  consentReference: string;
 }
 
 /** Body of `POST /v1/checkout/sessions/{id}/pay-credits` */
@@ -218,6 +258,8 @@ export interface PayWithCreditsParams {
   expectedAmount?: number;
   /** Coupon code to apply to the cart */
   coupon?: string;
+  /** Consent record for off-session payments such as renewals; stored on the order and used as dispute evidence */
+  offSession?: OffSessionConsent;
 }
 
 export interface PayWithCreditsResult {
@@ -231,6 +273,67 @@ export interface PayWithCreditsResult {
 
 /** Why a balance changed (`customer.credits.updated`) */
 export type CreditsUpdateReason = 'topup' | 'purchase' | 'manual';
+
+/** Body of `POST /v1/customers/{externalId}/credits/grant` (bonus credits) */
+export interface CreditGrantParams {
+  /** Greater than 0, at most the per-call grant limit of the API */
+  amount: number;
+  reason: 'manual' | 'goodwill' | 'compensation';
+  note?: string;
+}
+
+/** Same shape as `CustomerCredits` plus the grant that was made */
+export interface CreditGrantResult extends CustomerCredits {
+  grant: { id: string; amount: number; reason: CreditGrantParams['reason']; createdAt: string };
+}
+
+// ---------------------------------------------------------------- Delivery report
+
+export interface DeliveryCompleteParams {
+  /** Your own delivery reference, e.g. the server id you provisioned */
+  reference?: string;
+  note?: string;
+}
+
+export interface DeliveryFailParams {
+  /** 1-300 characters */
+  reason: string;
+  retryable?: boolean;
+}
+
+/** Current delivery state of the order returned by the delivery report calls (the API returns the order delivery state) */
+export interface OrderDelivery {
+  [key: string]: unknown;
+}
+
+// ---------------------------------------------------------------- Products
+
+export interface ProductPricing {
+  mode: 'fixed' | 'dynamic';
+  /** Required for `dynamic`, in the store currency; `0 < min <= max` */
+  min?: number;
+  max?: number;
+}
+
+export interface ProductCreateParams {
+  name: string;
+  description?: string;
+  /** Fixed price in the store currency (ignored for dynamic products) */
+  price?: number;
+  pricing?: ProductPricing;
+  categoryId?: string;
+  /** Your own product id, unique per store; use it as `ext:<externalId>` in update calls */
+  externalId?: string;
+  active?: boolean;
+  taxCategory?: string;
+}
+
+export type ProductUpdateParams = Partial<ProductCreateParams>;
+
+export interface Product extends Partial<ProductCreateParams> {
+  id: string;
+  [key: string]: unknown;
+}
 
 // ---------------------------------------------------------------- Licenses
 
@@ -428,6 +531,8 @@ export type WebhookEventType =
   | 'order.delivery_failed'
   | 'order.chargeback'
   | 'delivery.requested'
+  | 'delivery.completed'
+  | 'delivery.failed'
   | 'subscription.created'
   | 'subscription.renewed'
   | 'subscription.cancelled'
@@ -482,7 +587,7 @@ export interface CheckoutCompletedData {
   customer: { externalId: string | null; email: string | null; player: CheckoutPlayer | null };
   basket: Array<{ id: string; name: string; quantity: number; price: number }>;
   deliveryStatus: string;
-  /** `credit_pack` for a credit top-up session; absent or `cart` otherwise */
+  /** `credit_pack` / `credit_topup` for a credit top-up session; absent or `cart` otherwise */
   purpose?: CheckoutPurpose;
   /** Credit top-up sessions only */
   credits?: CheckoutCompletedCredits;
@@ -546,7 +651,7 @@ export type WebhookEvent =
   | WebhookEventBase<'customer.credits.updated', CustomerCreditsUpdatedData>
   | WebhookEventBase<'order.chargeback', OrderChargebackData>
   | WebhookEventBase<SubscriptionEventType, SubscriptionEventData>
-  | WebhookEventBase<'order.paid' | 'order.refunded' | 'order.delivery_failed' | 'delivery.requested', Record<string, any>>;
+  | WebhookEventBase<'order.paid' | 'order.refunded' | 'order.delivery_failed' | 'delivery.requested' | 'delivery.completed' | 'delivery.failed', Record<string, any>>;
 
 // ---------------------------------------------------------------- Signed return
 

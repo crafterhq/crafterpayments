@@ -43,6 +43,19 @@ export class CrafterPaymentsError extends Error {
   }
 }
 
+/**
+ * Error `type` values added for own-system sellers (dynamic price, delivery report, products API). Branch on
+ * `error.type`; `message` may change.
+ */
+export type OwnSystemErrorType =
+  | 'price_required'
+  | 'price_not_allowed'
+  | 'price_out_of_range'
+  | 'dynamic_price_plan_required'
+  | 'dynamic_price_daily_cap'
+  | 'delivery_state_conflict'
+  | 'product_exists';
+
 /** 401: missing, malformed or revoked API key */
 export class CrafterPaymentsAuthenticationError extends CrafterPaymentsError {}
 /** 403: wrong key type, exposed key, plan restriction */

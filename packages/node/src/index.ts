@@ -17,6 +17,8 @@ export type { ParsedSignatureHeader, ReturnParamsInput, VerifiedReturn } from '.
 export type { CheckoutSessions } from './resources/checkout-sessions';
 export type { CreditPacks } from './resources/credit-packs';
 export type { Customers } from './resources/customers';
+export type { Orders } from './resources/orders';
+export type { Products } from './resources/products';
 export type { Licenses } from './resources/licenses';
 export type { Subscriptions } from './resources/subscriptions';
 export type { Refunds } from './resources/refunds';

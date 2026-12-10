@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.4.0
+
+Own-system sellers (sellers with their own billing or provisioning system).
+
+- `checkoutSessions.create`: `purpose: 'credit_topup'` with a free `amount`; `price: { amount, description }` on a
+  line for dynamic price products (Business plan). `CheckoutPurpose` now includes `credit_topup`; sessions expose
+  `creditTopup`.
+- `checkoutSessions.payWithCredits`: optional `offSession` consent record (`reason`, `consentedAt`,
+  `consentReference`) for renewals.
+- `customers.credits.grant(externalId, { amount, reason, note })`: bonus credits. `customers.credits(externalId)` still
+  reads the balance.
+- `orders.delivery.complete(orderId, { reference?, note? })` and `orders.delivery.fail(orderId, { reason, retryable? })`.
+- `products.create` and `products.update` (`ext:<externalId>` ids), including `pricing: { mode, min, max }`.
+- New error types (`OwnSystemErrorType`): `price_required`, `price_not_allowed`, `price_out_of_range`,
+  `dynamic_price_plan_required`, `dynamic_price_daily_cap`, `delivery_state_conflict`, `product_exists`. The SDK does
+  not retry a `dynamic_price_daily_cap` 429.
+- Webhook event types `delivery.completed` and `delivery.failed`.
+- The client sends PATCH requests with an `Idempotency-Key` like POST.
+
+## 0.3.0
+
+Headless store credits: `creditPacks.list`, `customers.credits`, `payWithCredits`, `InsufficientCreditsError`.
