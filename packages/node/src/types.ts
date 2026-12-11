@@ -354,6 +354,11 @@ export interface ProductCreateParams {
   externalId?: string;
   active?: boolean;
   taxCategory?: string;
+  /**
+   * true confirms you own or are licensed for the game content the product sells. Required once per visible product of
+   * games that need it, otherwise `400 ownership_attestation_required` (`details.games`).
+   */
+  ownershipAttested?: boolean;
 }
 
 /** Only the fields you send change. `externalId` cannot be changed (400). */

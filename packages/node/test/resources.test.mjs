@@ -414,6 +414,20 @@ test('products.create POSTs and products.update PATCHes with ext: ids and an Ide
   assert.equal(fetch.calls[1].headers['Content-Type'], 'application/json');
 });
 
+test('products.create and update pass ownershipAttested and ownership errors map to a 400 error', async () => {
+  const fetch = mockFetch([
+    { body: { id: 'prod_1', name: 'A' } },
+    { body: { id: 'prod_1', name: 'A' } },
+    { status: 400, body: v1Error('ownership_attestation_required', 'msg', { details: { games: ['minecraft'] } }) },
+  ]);
+  const c = client(fetch);
+  await c.products.create({ name: 'A', categoryId: 'cat_1', ownershipAttested: true });
+  await c.products.update('prod_1', { ownershipAttested: true });
+  assert.equal(fetch.calls[0].body.ownershipAttested, true);
+  assert.equal(fetch.calls[1].body.ownershipAttested, true);
+  await assert.rejects(c.products.create({ name: 'A', categoryId: 'cat_1' }), (e) => e instanceof mod.CrafterPaymentsInvalidRequestError && e.type === 'ownership_attestation_required' && e.details.games[0] === 'minecraft');
+});
+
 test('products validates its input and maps product_exists to a conflict error', async () => {
   const c = client(mockFetch([{ status: 409, body: v1Error('product_exists', 'Exists.') }]));
   assert.throws(() => c.products.create({}), { param: 'name' });

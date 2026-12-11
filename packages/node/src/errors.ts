@@ -58,7 +58,10 @@ export type OwnSystemErrorType =
   | 'product_pricing_invalid'
   | 'off_session_consent_invalid'
   | 'credit_grant_limit_exceeded'
-  | 'order_not_found';
+  | 'order_not_found'
+  | 'ownership_attestation_required'
+  | 'game_product_rule_violation'
+  | 'store_age_rating_required';
 
 /** 401: missing, malformed or revoked API key */
 export class CrafterPaymentsAuthenticationError extends CrafterPaymentsError {}
