@@ -8,6 +8,8 @@ import {
 import { CheckoutSessions } from './resources/checkout-sessions';
 import { CreditPacks } from './resources/credit-packs';
 import { Customers } from './resources/customers';
+import { Orders } from './resources/orders';
+import { Products } from './resources/products';
 import { Licenses } from './resources/licenses';
 import { Refunds } from './resources/refunds';
 import { Subscriptions } from './resources/subscriptions';
@@ -89,6 +91,11 @@ function headersToRecord(headers: Headers): Record<string, string> {
   return out;
 }
 
+/** `dynamic_price_daily_cap` is a 429 that only clears at the next UTC day, so retrying it is pointless */
+function isDailyCap(status: number, text: string): boolean {
+  return status === 429 && text.includes('dynamic_price_daily_cap');
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Exponential backoff with jitter; honours Retry-After (seconds) up to 60 s */
@@ -100,7 +107,7 @@ function retryDelayMs(attempt: number, retryAfter: string | undefined): number {
 }
 
 export interface RequestInput {
-  method: 'GET' | 'POST' | 'DELETE';
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   path: string;
   body?: unknown;
   /** Query string parameters; undefined and null values are left out */
@@ -131,6 +138,10 @@ export class CrafterPayments {
   readonly creditPacks: CreditPacks;
   /** Customers by your own user id: store credit balance (`/v1/customers/{externalId}/credits`) */
   readonly customers: Customers;
+  /** Order delivery report (`/v1/orders/{id}/delivery/*`) */
+  readonly orders: Orders;
+  /** Products of your catalog (`/v1/products`, Pro and Business) */
+  readonly products: Products;
   readonly licenses: Licenses;
   readonly subscriptions: Subscriptions;
   readonly refunds: Refunds;
@@ -168,6 +179,8 @@ export class CrafterPayments {
     this.checkoutSessions = new CheckoutSessions(this);
     this.creditPacks = new CreditPacks(this);
     this.customers = new Customers(this);
+    this.orders = new Orders(this);
+    this.products = new Products(this);
     this.licenses = new Licenses(this);
     this.subscriptions = new Subscriptions(this);
     this.refunds = new Refunds(this);
@@ -194,7 +207,7 @@ export class CrafterPayments {
       'User-Agent': this.#userAgent,
     };
     let idempotencyKey: string | null = null;
-    if (method === 'POST') {
+    if (method === 'POST' || method === 'PATCH') {
       if (options.idempotencyKey !== undefined) {
         const key = String(options.idempotencyKey);
         if (key.length < 1 || key.length > 255)
@@ -206,7 +219,7 @@ export class CrafterPayments {
       headers['Idempotency-Key'] = idempotencyKey;
       headers['Content-Type'] = 'application/json';
     }
-    const payload = method === 'POST' ? JSON.stringify(body ?? {}) : undefined;
+    const payload = method === 'POST' || method === 'PATCH' ? JSON.stringify(body ?? {}) : undefined;
 
     for (let attempt = 0; ; attempt++) {
       const controller = new AbortController();
@@ -245,7 +258,7 @@ export class CrafterPayments {
       options.signal?.removeEventListener('abort', onAbort);
 
       const responseHeaders = headersToRecord(response.headers);
-      if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+      if ((response.status === 429 || response.status >= 500) && attempt < maxRetries && !isDailyCap(response.status, text)) {
         await sleep(retryDelayMs(attempt, responseHeaders['retry-after']));
         continue;
       }

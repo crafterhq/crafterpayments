@@ -235,7 +235,7 @@ test('checkoutSessions.create credit_pack requires creditPackId and customer.ext
 });
 
 const CONSENT = { accepted: true, textVersion: 'v1', locale: 'en' };
-const PAY_BODY = { billingCountry: 'DE', digitalContentWaiver: CONSENT, expectedAmount: 10, coupon: 'WINTER' };
+const PAY_BODY = { billingCountry: 'DE', digitalContentWaiver: CONSENT, preContractConfirmation: CONSENT, expectedAmount: 10, coupon: 'WINTER' };
 
 test('checkoutSessions.payWithCredits POSTs the consents and returns the order', async () => {
   const result = { status: 'complete', orderId: 'order_1', paymentMethod: 'credits', amount: 10, currency: 'USD', balanceAfter: 40 };
@@ -306,4 +306,149 @@ test('a 402 with another type is not an InsufficientCreditsError', async () => {
     assert.ok(!(error instanceof mod.InsufficientCreditsError));
     return true;
   });
+});
+
+// ---------------------------------------------------------------- Own-system sellers
+
+test('checkoutSessions.create sends a dynamic price line as given', async () => {
+  const body = {
+    lineItems: [{ productId: 'prod_1', quantity: 1, price: { amount: 349.9, description: 'VPS-4 · Istanbul · 1 month' } }],
+    customer: { externalId: 'u_1' },
+    successUrl: 'https://example.com/ok',
+  };
+  const fetch = mockFetch([{ body: { id: CSID, object: 'checkout.session' } }]);
+  await client(fetch).checkoutSessions.create(body);
+  assert.deepEqual(fetch.calls[0].body, body);
+});
+
+test('checkoutSessions.create sends a credit_topup session and validates amount and customer', async () => {
+  const fetch = mockFetch([{ body: { id: CSID, purpose: 'credit_topup', creditPack: null, creditTopup: { amount: 25.5, credits: 25.5 } } }]);
+  const c = client(fetch);
+  const res = await c.checkoutSessions.create({ purpose: 'credit_topup', amount: 25.5, customer: { externalId: 'u_1' } });
+  assert.equal(res.creditTopup.credits, 25.5);
+  assert.deepEqual(fetch.calls[0].body, { purpose: 'credit_topup', amount: 25.5, customer: { externalId: 'u_1' } });
+  assert.throws(() => c.checkoutSessions.create({ purpose: 'credit_topup', customer: { externalId: 'u' } }), { param: 'amount' });
+  assert.throws(() => c.checkoutSessions.create({ purpose: 'credit_topup', amount: 0, customer: { externalId: 'u' } }), { param: 'amount' });
+  assert.throws(() => c.checkoutSessions.create({ purpose: 'credit_topup', amount: 5 }), { param: 'customer.externalId' });
+});
+
+test('checkoutSessions.payWithCredits passes the offSession consent record', async () => {
+  const offSession = { reason: 'renewal', consentedAt: '2026-12-01T10:00:00Z', consentReference: 'autorenew-123' };
+  const fetch = mockFetch([{ body: { status: 'complete', orderId: 'order_1', paymentMethod: 'credits', amount: 10, currency: 'USD', balanceAfter: 5 } }]);
+  await client(fetch).checkoutSessions.payWithCredits(CSID, { ...PAY_BODY, offSession });
+  assert.deepEqual(fetch.calls[0].body.offSession, offSession);
+});
+
+test('customers.credits.grant POSTs the grant and keeps the balance read working', async () => {
+  const result = {
+    externalId: 'user/42', currency: 'USD', balance: 30, exists: true, updatedAt: '2026-12-11T10:00:00Z',
+    grant: { id: 'cg_1', amount: 25, reason: 'goodwill', createdAt: '2026-12-11T10:00:00Z' },
+  };
+  const fetch = mockFetch([{ body: result }, { body: { externalId: 'user/42', balance: 30, exists: true } }]);
+  const c = client(fetch);
+  const res = await c.customers.credits.grant('user/42', { amount: 25, reason: 'goodwill', note: 'SLA credit' }, { idempotencyKey: 'g-1' });
+  assert.equal(res.grant.id, 'cg_1');
+  assert.equal(fetch.calls[0].init.method, 'POST');
+  assert.equal(new URL(fetch.calls[0].url).pathname, '/v1/customers/user%2F42/credits/grant');
+  assert.deepEqual(fetch.calls[0].body, { amount: 25, reason: 'goodwill', note: 'SLA credit' });
+  assert.equal(fetch.calls[0].headers['Idempotency-Key'], 'g-1');
+  await c.customers.credits('user/42');
+  assert.equal(new URL(fetch.calls[1].url).pathname, '/v1/customers/user%2F42/credits');
+  assert.equal(fetch.calls[1].init.method, 'GET');
+});
+
+test('customers.credits.grant validates before any request', () => {
+  const c = client(mockFetch([]));
+  assert.throws(() => c.customers.credits.grant('user 1', { amount: 5, reason: 'manual' }), { type: 'invalid_external_id' });
+  assert.throws(() => c.customers.credits.grant('u', { amount: 0, reason: 'manual' }), { param: 'amount' });
+  assert.throws(() => c.customers.credits.grant('u', { amount: -1, reason: 'manual' }), { param: 'amount' });
+  assert.throws(() => c.customers.credits.grant('u', { amount: 5, reason: 'refund' }), { param: 'reason' });
+  assert.throws(() => c.customers.credits.grant('u', { amount: 5 }), { param: 'reason' });
+});
+
+test('orders.delivery.complete and fail POST to the delivery endpoints', async () => {
+  const report = (state, extra = {}) => ({ id: 'od_1', object: 'order_delivery', livemode: false, state, reference: null, note: null, reason: null, retryable: null, reportedAt: '2026-12-11T10:00:00Z', ...extra });
+  const fetch = mockFetch([{ body: report('completed', { reference: 'srv-1' }) }, { body: report('failed', { reason: 'No capacity', retryable: true }) }]);
+  const c = client(fetch);
+  const done = await c.orders.delivery.complete('order_1', { reference: 'srv-1', note: 'ok' });
+  const failed = await c.orders.delivery.fail('order_1', { reason: 'No capacity', retryable: true });
+  assert.equal(done.state, 'completed');
+  assert.equal(failed.retryable, true);
+  assert.equal(new URL(fetch.calls[0].url).pathname, '/v1/orders/order_1/delivery/complete');
+  assert.deepEqual(fetch.calls[0].body, { reference: 'srv-1', note: 'ok' });
+  assert.equal(new URL(fetch.calls[1].url).pathname, '/v1/orders/order_1/delivery/fail');
+  assert.deepEqual(fetch.calls[1].body, { reason: 'No capacity', retryable: true });
+  assert.ok(fetch.calls[0].headers['Idempotency-Key']);
+});
+
+test('orders.delivery validates the order id and the failure reason', () => {
+  const c = client(mockFetch([]));
+  assert.throws(() => c.orders.delivery.complete(''), { type: 'invalid_order_id' });
+  assert.throws(() => c.orders.delivery.fail('order_1', {}), { param: 'reason' });
+  assert.throws(() => c.orders.delivery.fail('order_1', { reason: '' }), { param: 'reason' });
+  assert.throws(() => c.orders.delivery.fail('order_1', { reason: 'x'.repeat(301) }), { param: 'reason' });
+});
+
+test('409 delivery_state_conflict is a CrafterPaymentsConflictError', async () => {
+  const fetch = mockFetch([{ status: 409, body: v1Error('delivery_state_conflict', 'Order already failed.') }]);
+  await assert.rejects(client(fetch).orders.delivery.complete('order_1'), (e) => {
+    assert.ok(e instanceof mod.CrafterPaymentsConflictError);
+    assert.equal(e.type, 'delivery_state_conflict');
+    return true;
+  });
+});
+
+test('products.create POSTs and products.update PATCHes with ext: ids and an Idempotency-Key', async () => {
+  const fetch = mockFetch([{ body: { id: 'prod_1', name: 'VPS-4' } }, { body: { id: 'prod_1', name: 'VPS-4', active: false } }]);
+  const c = client(fetch);
+  const params = { name: 'VPS-4', categoryId: 'cat_1', externalId: 'vps-4', pricing: { mode: 'dynamic', min: 10, max: 5000 } };
+  await c.products.create(params);
+  await c.products.update('ext:vps-4', { active: false });
+  assert.equal(fetch.calls[0].init.method, 'POST');
+  assert.equal(new URL(fetch.calls[0].url).pathname, '/v1/products');
+  assert.deepEqual(fetch.calls[0].body, params);
+  assert.equal(fetch.calls[1].init.method, 'PATCH');
+  assert.equal(decodeURIComponent(new URL(fetch.calls[1].url).pathname), '/v1/products/ext:vps-4');
+  assert.deepEqual(fetch.calls[1].body, { active: false });
+  assert.ok(fetch.calls[1].headers['Idempotency-Key']);
+  assert.equal(fetch.calls[1].headers['Content-Type'], 'application/json');
+});
+
+test('products.create and update pass ownershipAttested and ownership errors map to a 400 error', async () => {
+  const fetch = mockFetch([
+    { body: { id: 'prod_1', name: 'A' } },
+    { body: { id: 'prod_1', name: 'A' } },
+    { status: 400, body: v1Error('ownership_attestation_required', 'msg', { details: { games: ['minecraft'] } }) },
+  ]);
+  const c = client(fetch);
+  await c.products.create({ name: 'A', categoryId: 'cat_1', ownershipAttested: true });
+  await c.products.update('prod_1', { ownershipAttested: true });
+  assert.equal(fetch.calls[0].body.ownershipAttested, true);
+  assert.equal(fetch.calls[1].body.ownershipAttested, true);
+  await assert.rejects(c.products.create({ name: 'A', categoryId: 'cat_1' }), (e) => e instanceof mod.CrafterPaymentsInvalidRequestError && e.type === 'ownership_attestation_required' && e.details.games[0] === 'minecraft');
+});
+
+test('products validates its input and maps product_exists to a conflict error', async () => {
+  const c = client(mockFetch([{ status: 409, body: v1Error('product_exists', 'Exists.') }]));
+  assert.throws(() => c.products.create({}), { param: 'name' });
+  assert.throws(() => c.products.create({ name: 'A' }), { param: 'categoryId' });
+  assert.throws(() => c.products.update('', { active: true }), { type: 'invalid_product_id' });
+  await assert.rejects(c.products.create({ name: 'A', categoryId: 'cat_1', externalId: 'a' }), (e) => e instanceof mod.CrafterPaymentsConflictError && e.type === 'product_exists');
+});
+
+test('dynamic price errors map to the usual classes and the daily cap 429 is not retried', async () => {
+  const cases = [
+    [400, 'price_required', mod.CrafterPaymentsInvalidRequestError],
+    [400, 'price_not_allowed', mod.CrafterPaymentsInvalidRequestError],
+    [400, 'price_out_of_range', mod.CrafterPaymentsInvalidRequestError],
+    [403, 'dynamic_price_plan_required', mod.CrafterPaymentsPermissionError],
+  ];
+  for (const [status, type, Class] of cases) {
+    const fetch = mockFetch([{ status, body: v1Error(type, 'msg') }]);
+    await assert.rejects(client(fetch).checkoutSessions.create({ lineItems: [{ productId: 'p', quantity: 1 }] }), (e) => e instanceof Class && e.type === type);
+  }
+  const fetch = mockFetch([{ status: 429, body: v1Error('dynamic_price_daily_cap', 'Cap reached.'), headers: { 'retry-after': '0' } }]);
+  const retrying = new CrafterPayments(SK, { fetch, maxRetries: 2 });
+  await assert.rejects(retrying.checkoutSessions.create({ lineItems: [{ productId: 'p', quantity: 1 }] }), (e) => e instanceof mod.CrafterPaymentsRateLimitError && e.type === 'dynamic_price_daily_cap');
+  assert.equal(fetch.calls.length, 1);
 });

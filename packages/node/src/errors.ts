@@ -43,6 +43,28 @@ export class CrafterPaymentsError extends Error {
   }
 }
 
+/**
+ * Error `type` values added for own-system sellers (dynamic price, delivery report, products API). Branch on
+ * `error.type`; `message` may change.
+ */
+export type OwnSystemErrorType =
+  | 'price_required'
+  | 'price_not_allowed'
+  | 'price_out_of_range'
+  | 'dynamic_price_plan_required'
+  | 'dynamic_price_daily_cap'
+  | 'delivery_state_conflict'
+  | 'product_exists'
+  | 'product_pricing_invalid'
+  | 'off_session_consent_invalid'
+  | 'credit_grant_limit_exceeded'
+  | 'order_not_found'
+  | 'pre_contract_confirmation_required'
+  | 'age_declaration_required'
+  | 'ownership_attestation_required'
+  | 'game_product_rule_violation'
+  | 'store_age_rating_required';
+
 /** 401: missing, malformed or revoked API key */
 export class CrafterPaymentsAuthenticationError extends CrafterPaymentsError {}
 /** 403: wrong key type, exposed key, plan restriction */

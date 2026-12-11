@@ -6,6 +6,7 @@ Server SDK for the [CrafterPayments](https://crafterpayments.com) Checkout API (
 - License key verification: verify, deactivate
 - Subscriptions: list, retrieve, cancel, resume
 - Refunds: create, retrieve
+- Own-system sellers: dynamic price lines, off-session credit payments, credit grants, delivery report, products API
 - Webhook endpoints: list, create, retrieve, update, delete, rotate the secret
 - Webhook signature verification (`X-Crafter-Signature`) and signed return verification (`cp_sig`)
 - Automatic `Idempotency-Key` on every POST, safe retries with backoff, typed errors
@@ -157,7 +158,8 @@ try {
   const paid = await crafter.checkoutSessions.payWithCredits(cartSession.id, {
     billingCountry: 'DE',
     digitalContentWaiver: consent,
-    // preContractConfirmation: only for billingCountry 'TR'
+    preContractConfirmation: consent, // always required
+    // ageDeclaration: consent, // when the store requires it
     // expectedAmount and coupon are optional; expectedAmount guards against a changed price (409 checkout_amount_changed)
   });
   console.log(paid.orderId, paid.balanceAfter);
@@ -179,6 +181,69 @@ has no fee.
 Webhooks: `checkout.completed` of a top-up session has `data.purpose === 'credit_pack'` and
 `data.credits = { packId, amount, credits, balanceAfter }`; `customer.credits.updated` has
 `{ externalId, currency, balance, delta, reason: 'topup' | 'purchase' | 'manual', orderId?, sessionId? }`.
+
+### Own-system sellers
+
+For sellers that run their own billing or provisioning system (hosting, SaaS, licences) and use CrafterPayments as the
+payment rail. There is no "debit credits" call: spending credits is a dynamic price checkout session plus
+`payWithCredits`, so tax, invoice, refund and dispute evidence stay in one path.
+
+```ts
+// Dynamic price line (Business plan, secret key only). The product needs pricing.mode 'dynamic' with min and max.
+const session = await crafter.checkoutSessions.create({
+  lineItems: [
+    {
+      productId: 'prod_hosting',
+      quantity: 1,
+      price: { amount: 349.9, description: 'VPS-4 · Istanbul · 1 month' }, // description: 1-120 characters
+    },
+  ],
+  customer: { externalId: 'user_42', email: 'buyer@example.com' },
+  successUrl: 'https://example.com/orders?session={CHECKOUT_SESSION_ID}',
+});
+
+// Renewal without the buyer present: pay with credits and attach the consent record
+await crafter.checkoutSessions.payWithCredits(session.id, {
+  billingCountry: 'TR',
+  digitalContentWaiver: { accepted: true, textVersion: 'v1', locale: 'tr' },
+  preContractConfirmation: { accepted: true, textVersion: 'v1', locale: 'tr' },
+  offSession: {
+    reason: 'renewal', // 'renewal' | 'auto_topup_spend' | 'other'
+    consentedAt: '2026-12-01T10:00:00Z', // must be in the past
+    consentReference: 'autorenew-123', // 1-100 characters
+  },
+});
+
+// Free-amount top-up
+await crafter.checkoutSessions.create({
+  purpose: 'credit_topup',
+  amount: 100,
+  customer: { externalId: 'user_42' },
+  successUrl: 'https://example.com/wallet',
+});
+
+// Bonus credits (never paid balance). A refund of a paid order is crafter.refunds.create, not a grant.
+const granted = await crafter.customers.credits.grant('user_42', { amount: 25, reason: 'goodwill', note: 'SLA credit' });
+console.log(granted.balance, granted.grant.id);
+
+// After you provisioned the order (delivery.requested webhook), report the result. Idempotent.
+await crafter.orders.delivery.complete(orderId, { reference: 'srv-1042' });
+await crafter.orders.delivery.fail(orderId, { reason: 'Out of capacity', retryable: true });
+
+// Products; id is the Crafter id or 'ext:<externalId>'
+await crafter.products.create({
+  name: 'VPS-4',
+  categoryId: 'cat_…',
+  externalId: 'vps-4',
+  pricing: { mode: 'dynamic', min: 10, max: 5000 },
+});
+await crafter.products.update('ext:vps-4', { active: false });
+```
+
+New error `type` values (see `OwnSystemErrorType`): `price_required`, `price_not_allowed`, `price_out_of_range`,
+`dynamic_price_plan_required` (403), `dynamic_price_daily_cap` (429, not retried by the SDK), `delivery_state_conflict`
+(409), `product_exists` (409), `product_pricing_invalid`, `off_session_consent_invalid`, `credit_grant_limit_exceeded` (400, `details.max`).
+The new routes need a Pro or Business plan; dynamic prices need Business. Completing a delivery after a failure works only if the failure was reported with `retryable: true`. New webhook events: `delivery.completed` and `delivery.failed`.
 
 ### Idempotency and retries
 
@@ -222,7 +287,7 @@ try {
 | `CrafterPaymentsNotFoundError` | 404 | `checkout_session_not_found` |
 | `CrafterPaymentsConflictError` | 409 | `checkout_session_not_open`, `checkout_payment_in_progress`, `idempotency_key_reused` |
 | `InsufficientCreditsError` | 402 | `insufficient_credits` (`error.balance`, `error.required`, `error.currency`) |
-| `CrafterPaymentsRateLimitError` | 429 | `too_many_requests` (`error.retryAfter` in seconds) |
+| `CrafterPaymentsRateLimitError` | 429 | `too_many_requests` (`error.retryAfter` in seconds), `dynamic_price_daily_cap` |
 | `CrafterPaymentsAPIError` | 5xx | `internal_server_error` |
 | `CrafterPaymentsConnectionError` | none | `connection_error`, `timeout`, `request_aborted` |
 | `CrafterPaymentsSignatureVerificationError` | none | `webhook_signature_mismatch`, `webhook_timestamp_outside_tolerance` |
