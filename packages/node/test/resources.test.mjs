@@ -342,12 +342,12 @@ test('checkoutSessions.payWithCredits passes the offSession consent record', asy
 test('customers.credits.grant POSTs the grant and keeps the balance read working', async () => {
   const result = {
     externalId: 'user/42', currency: 'USD', balance: 30, exists: true, updatedAt: '2026-12-11T10:00:00Z',
-    grant: { id: 'grant_1', amount: 25, reason: 'goodwill', createdAt: '2026-12-11T10:00:00Z' },
+    grant: { id: 'cg_1', amount: 25, reason: 'goodwill', createdAt: '2026-12-11T10:00:00Z' },
   };
   const fetch = mockFetch([{ body: result }, { body: { externalId: 'user/42', balance: 30, exists: true } }]);
   const c = client(fetch);
   const res = await c.customers.credits.grant('user/42', { amount: 25, reason: 'goodwill', note: 'SLA credit' }, { idempotencyKey: 'g-1' });
-  assert.equal(res.grant.id, 'grant_1');
+  assert.equal(res.grant.id, 'cg_1');
   assert.equal(fetch.calls[0].init.method, 'POST');
   assert.equal(new URL(fetch.calls[0].url).pathname, '/v1/customers/user%2F42/credits/grant');
   assert.deepEqual(fetch.calls[0].body, { amount: 25, reason: 'goodwill', note: 'SLA credit' });
@@ -363,13 +363,17 @@ test('customers.credits.grant validates before any request', () => {
   assert.throws(() => c.customers.credits.grant('u', { amount: 0, reason: 'manual' }), { param: 'amount' });
   assert.throws(() => c.customers.credits.grant('u', { amount: -1, reason: 'manual' }), { param: 'amount' });
   assert.throws(() => c.customers.credits.grant('u', { amount: 5, reason: 'refund' }), { param: 'reason' });
+  assert.throws(() => c.customers.credits.grant('u', { amount: 5 }), { param: 'reason' });
 });
 
 test('orders.delivery.complete and fail POST to the delivery endpoints', async () => {
-  const fetch = mockFetch([{ body: { id: 'order_1', delivery: 'delivered' } }, { body: { id: 'order_1', delivery: 'failed' } }]);
+  const report = (state, extra = {}) => ({ id: 'od_1', object: 'order_delivery', livemode: false, state, reference: null, note: null, reason: null, retryable: null, reportedAt: '2026-12-11T10:00:00Z', ...extra });
+  const fetch = mockFetch([{ body: report('completed', { reference: 'srv-1' }) }, { body: report('failed', { reason: 'No capacity', retryable: true }) }]);
   const c = client(fetch);
-  await c.orders.delivery.complete('order_1', { reference: 'srv-1', note: 'ok' });
-  await c.orders.delivery.fail('order_1', { reason: 'No capacity', retryable: true });
+  const done = await c.orders.delivery.complete('order_1', { reference: 'srv-1', note: 'ok' });
+  const failed = await c.orders.delivery.fail('order_1', { reason: 'No capacity', retryable: true });
+  assert.equal(done.state, 'completed');
+  assert.equal(failed.retryable, true);
   assert.equal(new URL(fetch.calls[0].url).pathname, '/v1/orders/order_1/delivery/complete');
   assert.deepEqual(fetch.calls[0].body, { reference: 'srv-1', note: 'ok' });
   assert.equal(new URL(fetch.calls[1].url).pathname, '/v1/orders/order_1/delivery/fail');
@@ -397,7 +401,7 @@ test('409 delivery_state_conflict is a CrafterPaymentsConflictError', async () =
 test('products.create POSTs and products.update PATCHes with ext: ids and an Idempotency-Key', async () => {
   const fetch = mockFetch([{ body: { id: 'prod_1', name: 'VPS-4' } }, { body: { id: 'prod_1', name: 'VPS-4', active: false } }]);
   const c = client(fetch);
-  const params = { name: 'VPS-4', externalId: 'vps-4', pricing: { mode: 'dynamic', min: 10, max: 5000 } };
+  const params = { name: 'VPS-4', categoryId: 'cat_1', externalId: 'vps-4', pricing: { mode: 'dynamic', min: 10, max: 5000 } };
   await c.products.create(params);
   await c.products.update('ext:vps-4', { active: false });
   assert.equal(fetch.calls[0].init.method, 'POST');
@@ -413,8 +417,9 @@ test('products.create POSTs and products.update PATCHes with ext: ids and an Ide
 test('products validates its input and maps product_exists to a conflict error', async () => {
   const c = client(mockFetch([{ status: 409, body: v1Error('product_exists', 'Exists.') }]));
   assert.throws(() => c.products.create({}), { param: 'name' });
+  assert.throws(() => c.products.create({ name: 'A' }), { param: 'categoryId' });
   assert.throws(() => c.products.update('', { active: true }), { type: 'invalid_product_id' });
-  await assert.rejects(c.products.create({ name: 'A', externalId: 'a' }), (e) => e instanceof mod.CrafterPaymentsConflictError && e.type === 'product_exists');
+  await assert.rejects(c.products.create({ name: 'A', categoryId: 'cat_1', externalId: 'a' }), (e) => e instanceof mod.CrafterPaymentsConflictError && e.type === 'product_exists');
 });
 
 test('dynamic price errors map to the usual classes and the daily cap 429 is not retried', async () => {

@@ -19,8 +19,9 @@ export class OrderDeliveries {
   constructor(private readonly client: CrafterPayments) {}
 
   /**
-   * Reports that you delivered the order (`delivery.completed` webhook). Idempotent: reporting the same terminal
-   * state again returns the current state. Throws 409 `delivery_state_conflict` after a failure report.
+   * Reports that you delivered the order (`delivery.completed` webhook). Idempotent: reporting the same state
+   * again returns the stored report. Completing after a failure report is allowed only if that failure was
+   * `retryable: true`; otherwise 409 `delivery_state_conflict`. 404 `order_not_found` unless the order is completed.
    */
   complete(
     orderId: string,
@@ -32,7 +33,7 @@ export class OrderDeliveries {
 
   /**
    * Reports that delivery failed (`delivery.failed` webhook). `reason` is 1-300 characters. Idempotent. Throws 409
-   * `delivery_state_conflict` after a completed report.
+   * `delivery_state_conflict` after a completed report. `retryable` defaults to false.
    */
   fail(orderId: string, params: DeliveryFailParams, options?: RequestOptions): Promise<WithResponse<OrderDelivery>> {
     const path = orderPath(orderId);

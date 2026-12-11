@@ -25,7 +25,8 @@ export interface CustomerCreditsApi {
   (externalId: string, options?: RequestOptions): Promise<WithResponse<CustomerCredits>>;
   /**
    * Grants BONUS credits (never paid balance) to a customer, for example an SLA credit or goodwill. Returns the
-   * balance plus `grant`. `amount` must be greater than 0 and at most the per-call limit of the API. The SDK sends
+   * balance plus `grant`. `amount` must be greater than 0 with at most 2 decimals and within the per-call limit
+   * (`400 credit_grant_limit_exceeded`, `details.max`). `reason` is required. The SDK sends
    * an Idempotency-Key (generated unless you pass `options.idempotencyKey`). Do not use a grant to refund a paid
    * order: use `refunds.create`.
    */
@@ -55,7 +56,7 @@ export class Customers {
           message: 'customers.credits.grant requires { amount } greater than 0.',
           param: 'amount',
         });
-      if (params.reason !== undefined && !GRANT_REASONS.includes(params.reason))
+      if (!GRANT_REASONS.includes(params.reason))
         throw new CrafterPaymentsError({
           type: 'invalid_options',
           message: 'reason must be "manual", "goodwill" or "compensation".',

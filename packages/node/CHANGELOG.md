@@ -17,6 +17,8 @@ Own-system sellers (sellers with their own billing or provisioning system).
   `dynamic_price_plan_required`, `dynamic_price_daily_cap`, `delivery_state_conflict`, `product_exists`. The SDK does
   not retry a `dynamic_price_daily_cap` 429.
 - Webhook event types `delivery.completed` and `delivery.failed`.
+- `orders.delivery.*` return the typed `OrderDelivery` report (`state`, `reference`, `reason`, `retryable`, `reportedAt`); `products.*` return the typed `Product`. `categoryId` is required to create a product and `externalId` cannot be changed. `customers.credits.grant` requires `reason`.
+- Error types also include `product_pricing_invalid`, `off_session_consent_invalid`, `credit_grant_limit_exceeded` and `order_not_found`.
 - The client sends PATCH requests with an `Idempotency-Key` like POST.
 
 ## 0.3.0

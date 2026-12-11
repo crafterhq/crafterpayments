@@ -76,9 +76,9 @@ export interface CheckoutLineItemInput {
 
 /** Unit price of a dynamic price line */
 export interface CheckoutLinePrice {
-  /** Unit price in the store currency, 2 decimals, between the product's `pricing.min` and `pricing.max` */
+  /** Unit price in the store currency, greater than 0, 2 decimals, between the product's `pricing.min` and `pricing.max`. Final: no discounts, coupons or price deltas apply. */
   amount: number;
-  /** 1-120 characters, plain text; stored on the order line and printed on the receipt and invoice */
+  /** 1-120 characters, plain text (no control characters or card numbers); stored on the order line and printed on the receipt and invoice */
   description: string;
 }
 
@@ -115,8 +115,12 @@ export interface CheckoutSessionLineItem {
   productId: string;
   name: string;
   quantity: number;
-  /** Catalog unit price in `currency` (the store currency) */
+  /** Catalog unit price in `currency` (the store currency); the price you sent for a dynamic line */
   unitAmount: number;
+  /** true for a dynamic price line */
+  dynamicPrice?: boolean;
+  /** The description you sent with a dynamic price line */
+  lineDescription?: string;
   currency: string;
   options?: Record<string, string> | null;
 }
@@ -276,34 +280,58 @@ export type CreditsUpdateReason = 'topup' | 'purchase' | 'manual';
 
 /** Body of `POST /v1/customers/{externalId}/credits/grant` (bonus credits) */
 export interface CreditGrantParams {
-  /** Greater than 0, at most the per-call grant limit of the API */
+  /** Greater than 0, at most 2 decimals, at most the per-call grant limit (default 500 USD equivalent) */
   amount: number;
   reason: 'manual' | 'goodwill' | 'compensation';
+  /** Max 200 characters */
   note?: string;
 }
 
 /** Same shape as `CustomerCredits` plus the grant that was made */
 export interface CreditGrantResult extends CustomerCredits {
+  /** `id` is `cg_…` */
   grant: { id: string; amount: number; reason: CreditGrantParams['reason']; createdAt: string };
 }
 
 // ---------------------------------------------------------------- Delivery report
 
 export interface DeliveryCompleteParams {
-  /** Your own delivery reference, e.g. the server id you provisioned */
+  /** Your own delivery reference, e.g. the server id you provisioned (max 200) */
   reference?: string;
+  /** Max 500 */
   note?: string;
 }
 
 export interface DeliveryFailParams {
   /** 1-300 characters */
   reason: string;
+  /** Default false. A failure reported with `retryable: true` can still be completed later. */
   retryable?: boolean;
 }
 
-/** Current delivery state of the order returned by the delivery report calls (the API returns the order delivery state) */
+/** Delivery report of an order (response of `orders.delivery.complete` / `fail`) */
 export interface OrderDelivery {
-  [key: string]: unknown;
+  id: string;
+  object: 'order_delivery';
+  livemode: boolean;
+  state: 'completed' | 'failed';
+  reference: string | null;
+  note: string | null;
+  reason: string | null;
+  retryable: boolean | null;
+  reportedAt: string;
+}
+
+/** `data` of `delivery.completed` and `delivery.failed` */
+export interface DeliveryEventData {
+  orderId: string;
+  websiteId: string;
+  state: 'completed' | 'failed';
+  reference: string | null;
+  note: string | null;
+  reason: string | null;
+  retryable: boolean | null;
+  reportedAt: string;
 }
 
 // ---------------------------------------------------------------- Products
@@ -318,21 +346,32 @@ export interface ProductPricing {
 export interface ProductCreateParams {
   name: string;
   description?: string;
-  /** Fixed price in the store currency (ignored for dynamic products) */
+  /** Required for fixed price products; defaults to `pricing.min` for dynamic ones */
   price?: number;
   pricing?: ProductPricing;
-  categoryId?: string;
+  categoryId: string;
   /** Your own product id, unique per store; use it as `ext:<externalId>` in update calls */
   externalId?: string;
   active?: boolean;
   taxCategory?: string;
 }
 
-export type ProductUpdateParams = Partial<ProductCreateParams>;
+/** Only the fields you send change. `externalId` cannot be changed (400). */
+export type ProductUpdateParams = Partial<Omit<ProductCreateParams, 'externalId'>>;
 
-export interface Product extends Partial<ProductCreateParams> {
+export interface Product {
   id: string;
-  [key: string]: unknown;
+  object: 'product';
+  externalId: string | null;
+  name: string;
+  price: number;
+  pricing: { mode: 'fixed' | 'dynamic'; min: number | null; max: number | null };
+  currency: string;
+  categoryId: string;
+  active: boolean;
+  taxCategory: string | null;
+  /** Set while the product waits in the compliance review queue */
+  reviewStatus: null | 'review' | 'hold';
 }
 
 // ---------------------------------------------------------------- Licenses
@@ -651,7 +690,8 @@ export type WebhookEvent =
   | WebhookEventBase<'customer.credits.updated', CustomerCreditsUpdatedData>
   | WebhookEventBase<'order.chargeback', OrderChargebackData>
   | WebhookEventBase<SubscriptionEventType, SubscriptionEventData>
-  | WebhookEventBase<'order.paid' | 'order.refunded' | 'order.delivery_failed' | 'delivery.requested' | 'delivery.completed' | 'delivery.failed', Record<string, any>>;
+  | WebhookEventBase<'delivery.completed' | 'delivery.failed', DeliveryEventData>
+  | WebhookEventBase<'order.paid' | 'order.refunded' | 'order.delivery_failed' | 'delivery.requested', Record<string, any>>;
 
 // ---------------------------------------------------------------- Signed return
 

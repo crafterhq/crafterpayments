@@ -11,13 +11,13 @@ function productPath(id: unknown): string {
   return `/products/${encodeURIComponent(id)}`;
 }
 
-/** /v1/products (secret key with the `write_products` scope). Same validation as the dashboard product editor. */
+/** /v1/products (secret key, Pro and Business). Same validation as the dashboard product editor. */
 export class Products {
   constructor(private readonly client: CrafterPayments) {}
 
   /**
    * Creates a product. `externalId` is unique per store: creating one that exists throws 409 `product_exists`.
-   * Dynamic price products (`pricing.mode: 'dynamic'`) need `min` and `max` and a Business workspace.
+   * Dynamic price products (`pricing.mode: 'dynamic'`) need `min` and `max` and the Business plan. Products go through the dashboard validation, including the compliance review (`reviewStatus`).
    */
   create(params: ProductCreateParams, options?: RequestOptions): Promise<WithResponse<Product>> {
     if (!params || typeof params !== 'object' || typeof params.name !== 'string' || !params.name.trim())
@@ -26,10 +26,16 @@ export class Products {
         message: 'products.create requires { name }.',
         param: 'name',
       });
+    if (typeof params.categoryId !== 'string' || !params.categoryId)
+      throw new CrafterPaymentsError({
+        type: 'invalid_options',
+        message: 'products.create requires { categoryId }.',
+        param: 'categoryId',
+      });
     return this.client.request({ method: 'POST', path: '/products', body: params, options });
   }
 
-  /** Updates a product. `id` is the Crafter product id or `ext:<externalId>`. */
+  /** Updates a product (only the fields you send). `id` is the Crafter product id or `ext:<externalId>`; `externalId` cannot be changed. */
   update(id: string, params: ProductUpdateParams, options?: RequestOptions): Promise<WithResponse<Product>> {
     const path = productPath(id);
     if (!params || typeof params !== 'object')

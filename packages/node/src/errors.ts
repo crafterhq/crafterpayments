@@ -54,7 +54,11 @@ export type OwnSystemErrorType =
   | 'dynamic_price_plan_required'
   | 'dynamic_price_daily_cap'
   | 'delivery_state_conflict'
-  | 'product_exists';
+  | 'product_exists'
+  | 'product_pricing_invalid'
+  | 'off_session_consent_invalid'
+  | 'credit_grant_limit_exceeded'
+  | 'order_not_found';
 
 /** 401: missing, malformed or revoked API key */
 export class CrafterPaymentsAuthenticationError extends CrafterPaymentsError {}

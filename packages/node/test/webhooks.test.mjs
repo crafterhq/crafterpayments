@@ -155,7 +155,7 @@ test('credit events: customer.credits.updated and checkout.completed with credit
 
 test('delivery.completed and delivery.failed parse through constructEvent', () => {
   for (const event of ['delivery.completed', 'delivery.failed']) {
-    const payload = JSON.stringify({ event, id: 'evt_1', version: '2026-12', createdAt: '2026-12-11T10:00:00Z', data: { orderId: 'order_1' } });
+    const payload = JSON.stringify({ event, id: 'evt_1', version: '2026-12', createdAt: '2026-12-11T10:00:00Z', data: { orderId: 'order_1', websiteId: 'w_1', state: event === 'delivery.completed' ? 'completed' : 'failed', reference: null, note: null, reason: null, retryable: null, reportedAt: '2026-12-11T10:00:00Z' } });
     const parsed = webhooks.constructEvent(payload, backendSignWebhook(SECRET, now(), payload), SECRET);
     assert.equal(parsed.event, event);
     assert.equal(parsed.data.orderId, 'order_1');

@@ -140,7 +140,7 @@ export class CrafterPayments {
   readonly customers: Customers;
   /** Order delivery report (`/v1/orders/{id}/delivery/*`) */
   readonly orders: Orders;
-  /** Products of your catalog (`/v1/products`, needs the `write_products` scope) */
+  /** Products of your catalog (`/v1/products`, Pro and Business) */
   readonly products: Products;
   readonly licenses: Licenses;
   readonly subscriptions: Subscriptions;

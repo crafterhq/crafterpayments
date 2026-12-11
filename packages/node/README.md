@@ -228,9 +228,10 @@ console.log(granted.balance, granted.grant.id);
 await crafter.orders.delivery.complete(orderId, { reference: 'srv-1042' });
 await crafter.orders.delivery.fail(orderId, { reason: 'Out of capacity', retryable: true });
 
-// Products (key with the write_products scope); id is the Crafter id or 'ext:<externalId>'
+// Products; id is the Crafter id or 'ext:<externalId>'
 await crafter.products.create({
   name: 'VPS-4',
+  categoryId: 'cat_…',
   externalId: 'vps-4',
   pricing: { mode: 'dynamic', min: 10, max: 5000 },
 });
@@ -239,7 +240,8 @@ await crafter.products.update('ext:vps-4', { active: false });
 
 New error `type` values (see `OwnSystemErrorType`): `price_required`, `price_not_allowed`, `price_out_of_range`,
 `dynamic_price_plan_required` (403), `dynamic_price_daily_cap` (429, not retried by the SDK), `delivery_state_conflict`
-(409) and `product_exists` (409). New webhook events: `delivery.completed` and `delivery.failed`.
+(409), `product_exists` (409), `product_pricing_invalid`, `off_session_consent_invalid`, `credit_grant_limit_exceeded` (400, `details.max`).
+The new routes need a Pro or Business plan; dynamic prices need Business. Completing a delivery after a failure works only if the failure was reported with `retryable: true`. New webhook events: `delivery.completed` and `delivery.failed`.
 
 ### Idempotency and retries
 
