@@ -255,9 +255,10 @@ export interface PayWithCreditsParams {
   /** Buyer country, ISO 3166-1 alpha-2 */
   billingCountry: string;
   digitalContentWaiver: CheckoutConsent;
+  /** Required when the store requires it (`400 age_declaration_required`) */
   ageDeclaration?: CheckoutConsent;
-  /** Required only when `billingCountry` is TR */
-  preContractConfirmation?: CheckoutConsent;
+  /** Always required (`400 pre_contract_confirmation_required`); you collect it on your own site, also for renewals */
+  preContractConfirmation: CheckoutConsent;
   /** Fails with `409 checkout_amount_changed` if the amount to charge differs (in the session's currency) */
   expectedAmount?: number;
   /** Coupon code to apply to the cart */

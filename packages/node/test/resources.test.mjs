@@ -235,7 +235,7 @@ test('checkoutSessions.create credit_pack requires creditPackId and customer.ext
 });
 
 const CONSENT = { accepted: true, textVersion: 'v1', locale: 'en' };
-const PAY_BODY = { billingCountry: 'DE', digitalContentWaiver: CONSENT, expectedAmount: 10, coupon: 'WINTER' };
+const PAY_BODY = { billingCountry: 'DE', digitalContentWaiver: CONSENT, preContractConfirmation: CONSENT, expectedAmount: 10, coupon: 'WINTER' };
 
 test('checkoutSessions.payWithCredits POSTs the consents and returns the order', async () => {
   const result = { status: 'complete', orderId: 'order_1', paymentMethod: 'credits', amount: 10, currency: 'USD', balanceAfter: 40 };

@@ -59,6 +59,8 @@ export type OwnSystemErrorType =
   | 'off_session_consent_invalid'
   | 'credit_grant_limit_exceeded'
   | 'order_not_found'
+  | 'pre_contract_confirmation_required'
+  | 'age_declaration_required'
   | 'ownership_attestation_required'
   | 'game_product_rule_violation'
   | 'store_age_rating_required';

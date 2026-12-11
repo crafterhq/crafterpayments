@@ -158,7 +158,8 @@ try {
   const paid = await crafter.checkoutSessions.payWithCredits(cartSession.id, {
     billingCountry: 'DE',
     digitalContentWaiver: consent,
-    // preContractConfirmation: only for billingCountry 'TR'
+    preContractConfirmation: consent, // always required
+    // ageDeclaration: consent, // when the store requires it
     // expectedAmount and coupon are optional; expectedAmount guards against a changed price (409 checkout_amount_changed)
   });
   console.log(paid.orderId, paid.balanceAfter);
@@ -205,6 +206,7 @@ const session = await crafter.checkoutSessions.create({
 await crafter.checkoutSessions.payWithCredits(session.id, {
   billingCountry: 'TR',
   digitalContentWaiver: { accepted: true, textVersion: 'v1', locale: 'tr' },
+  preContractConfirmation: { accepted: true, textVersion: 'v1', locale: 'tr' },
   offSession: {
     reason: 'renewal', // 'renewal' | 'auto_topup_spend' | 'other'
     consentedAt: '2026-12-01T10:00:00Z', // must be in the past

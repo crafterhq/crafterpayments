@@ -20,6 +20,7 @@ Own-system sellers (sellers with their own billing or provisioning system).
 - `orders.delivery.*` return the typed `OrderDelivery` report (`state`, `reference`, `reason`, `retryable`, `reportedAt`); `products.*` return the typed `Product`. `categoryId` is required to create a product and `externalId` cannot be changed. `customers.credits.grant` requires `reason`.
 - Error types also include `product_pricing_invalid`, `off_session_consent_invalid`, `credit_grant_limit_exceeded` and `order_not_found`.
 - `products.create` / `products.update` accept `ownershipAttested`; new error types `ownership_attestation_required` (`details.games`), `game_product_rule_violation` (`details.violations`) and `store_age_rating_required` (`details.games`).
+- `PayWithCreditsParams.preContractConfirmation` is now required in the type (the API always requires it); `ageDeclaration` is required when the store asks for it. New error types `pre_contract_confirmation_required` and `age_declaration_required`.
 - The client sends PATCH requests with an `Idempotency-Key` like POST.
 
 ## 0.3.0
